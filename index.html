@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'">
+  <title>Plate &amp; Broom — touch test</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="hd">
+      <div class="r1">
+        <h1 id="title" class="serif">December <small>2026</small></h1>
+        <p class="practice">Fake plan · not saved</p>
+      </div>
+      <div class="r2">
+        <div class="seg" role="group" aria-label="Plan view">
+          <button type="button" id="view-month" class="on" aria-pressed="true">Month</button>
+          <button type="button" id="view-week" aria-pressed="false">Week</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="view" id="month-view" aria-label="Month">
+      <div class="wd" aria-hidden="true">
+        <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+      </div>
+      <div class="grid" id="month-grid"></div>
+    </section>
+
+    <section class="view" id="week-view" aria-label="Week" hidden>
+      <div class="strip" id="strip" role="group" aria-label="Week strip"></div>
+      <div class="week-list" id="week-list"></div>
+    </section>
+
+    <div class="tray" id="tray">
+      <div class="grab" aria-hidden="true"></div>
+      <div class="trow">
+        <div class="seg" role="group" aria-label="Tray">
+          <button type="button" id="tray-meals" class="on" aria-pressed="true">Meals</button>
+          <button type="button" id="tray-chores" aria-pressed="false">Chores</button>
+        </div>
+      </div>
+      <p class="hint" id="hint">Drag a meal onto a day and hold for 1 second.</p>
+      <div class="cards" id="tray-cards" role="list"></div>
+    </div>
+
+    <div class="overlay" id="overlay" hidden data-mode="" data-date="">
+      <div class="scrim" id="scrim"></div>
+      <div class="pop" id="pop" role="dialog" aria-modal="true" aria-labelledby="pop-title">
+        <div class="ph">
+          <div>
+            <h2 id="pop-title" class="serif"></h2>
+            <p id="pop-sub" class="sub"></p>
+          </div>
+          <button type="button" id="pop-close" class="xbtn" aria-label="Close" hidden></button>
+        </div>
+        <div id="pop-body"></div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+      <div class="tx">
+        <b id="toast-title"></b>
+        <span id="toast-sub"></span>
+      </div>
+      <button type="button" id="toast-undo" class="undo">Undo</button>
+    </div>
+
+    <div class="ghost chip" id="ghost" hidden></div>
+    <div class="hovercard" id="hovercard" hidden></div>
+  </div>
+  <script src="app.js"></script>
+  <noscript><p class="noscript">This touch test needs JavaScript in this page. Nothing is loaded from the network.</p></noscript>
+</body>
+</html>
