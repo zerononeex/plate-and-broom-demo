@@ -2,12 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Plate &amp; Broom">
   <title>Plate &amp; Broom — touch test</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -22,9 +27,11 @@
           <button type="button" id="view-month" class="on" aria-pressed="true">Month</button>
           <button type="button" id="view-week" aria-pressed="false">Week</button>
         </div>
+        <button type="button" id="settings-open" class="gear" aria-label="Settings"></button>
       </div>
     </header>
 
+    <div class="board" id="board">
     <section class="view" id="month-view" aria-label="Month">
       <div class="wd" aria-hidden="true">
         <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
@@ -36,16 +43,20 @@
       <div class="strip" id="strip" role="group" aria-label="Week strip"></div>
       <div class="week-list" id="week-list"></div>
     </section>
+    </div>
+
+    <button type="button" id="split-handle" role="separator" aria-label="Resize tray" aria-orientation="horizontal" aria-valuemin="160" aria-valuemax="160" aria-valuenow="180">
+      <span class="grab" aria-hidden="true"></span>
+    </button>
 
     <div class="tray" id="tray">
-      <div class="grab" aria-hidden="true"></div>
       <div class="trow">
         <div class="seg" role="group" aria-label="Tray">
           <button type="button" id="tray-meals" class="on" aria-pressed="true">Meals</button>
           <button type="button" id="tray-chores" aria-pressed="false">Chores</button>
         </div>
       </div>
-      <p class="hint" id="hint">Drag a meal onto a day and hold for 1 second.</p>
+      <p class="hint" id="hint">Release on a day to place a meal, or hold 0.75 seconds to choose a slot.</p>
       <div class="cards" id="tray-cards" role="list"></div>
     </div>
 
@@ -72,7 +83,24 @@
     </div>
 
     <div class="ghost chip" id="ghost" hidden></div>
+    <div id="hold-caption" hidden></div>
     <div class="hovercard" id="hovercard" hidden></div>
+    <div id="live" class="sr" aria-live="polite"></div>
+    <div id="settings" class="settings" hidden>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="ph">
+          <h2 id="settings-title" class="serif">Settings</h2>
+          <button type="button" id="settings-close" class="xbtn" aria-label="Close"></button>
+        </div>
+        <p class="up">Recent actions</p>
+        <div class="settings-actions">
+          <button type="button" id="settings-undo">Undo</button>
+          <button type="button" id="settings-redo">Redo</button>
+        </div>
+        <ol id="history"></ol>
+        <p id="history-empty" class="none">Nothing to undo yet.</p>
+      </div>
+    </div>
   </div>
   <script src="app.js"></script>
   <noscript><p class="noscript">This touch test needs JavaScript in this page. Nothing is loaded from the network.</p></noscript>
