@@ -3,7 +3,6 @@
   "use strict";
 
   var HOLD_MS = 750;
-  var UNDO_MS = 5000;
   var SLOP = 10;
   var DRAG_SIDE = 16;
   var TAP_SLOP = 12;
@@ -15,7 +14,13 @@
   var DOW_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   var MON = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   var MON_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  var SLOTS = ["breakfast", "lunch", "dinner"];
+  var SNACK_AFTER = ["before-breakfast", "after-breakfast", "after-lunch", "after-dinner"];
+  var SNACK_AFTER_LAB = {
+    "before-breakfast": "Before breakfast",
+    "after-breakfast": "After breakfast",
+    "after-lunch": "After lunch",
+    "after-dinner": "After dinner"
+  };
   var SLOT_LAB = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner" };
   var SLOT_MARK = { breakfast: "B", lunch: "L", dinner: "D" };
 
@@ -24,8 +29,7 @@
     broom: '<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v9"/><path d="M9 11h6v2.5H9z"/><path d="M9 13.5 5.5 21h13L15 13.5"/><path d="M10 17l-1 4M12 16v5M14 17l1 4"/></svg>',
     plus: '<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     close: '<svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
-    undo: '<svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
-    gear: '<svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M4.9 6.5l1.6 1.6M17.5 15.9l1.6 1.6M3.5 12h2.2M18.3 12h2.2M4.9 17.5l1.6-1.6M17.5 8.1l1.6-1.6"/></svg>'
+    undo: '<svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>'
   };
 
   var MEAL_NAMES = [
@@ -55,9 +59,27 @@
     holdTimer: 0,
     popupMode: null,
     popupDate: null,
-    undo: null,
-    toastTimer: 0,
     just: null,
+    highlightTimer: 0,
+    snacks: [
+      { id: "snack1", enabled: false, name: "Snack", after: "after-breakfast" },
+      { id: "snack2", enabled: false, name: "Snack 2", after: "after-lunch" }
+    ],
+    toggles: { multi: false, repeat: false, profiles: false, checks: false, times: false },
+    slotTimes: { breakfast: "08:00", lunch: "12:00", dinner: "18:00", snack1: "10:00", snack2: "15:00" },
+    profiles: [
+      { id: "alex", name: "Alex" },
+      { id: "sam", name: "Sam" }
+    ],
+    storeMap: {},
+    groceryDone: {},
+    storeOpen: {
+      "Costco": true,
+      "Real Canadian Superstore": true,
+      "T&T Supermarket": true,
+      "Unassigned": true
+    },
+    weekAnchor: TODAY,
     swallowClick: false,
     undoFromPointer: 0,
     closeFromPointer: 0,
@@ -87,11 +109,19 @@
   var popSub = document.getElementById("pop-sub");
   var popBody = document.getElementById("pop-body");
   var popClose = document.getElementById("pop-close");
-  var toast = document.getElementById("toast");
-  var toastTitle = document.getElementById("toast-title");
-  var toastSub = document.getElementById("toast-sub");
-  var toastUndo = document.getElementById("toast-undo");
+  var undoBtn = document.getElementById("undo-btn");
   var ghost = document.getElementById("ghost");
+  var calendar = new window.FakeCalendarAdapter();
+  var idSeq = 1;
+  var STORES = ["Costco", "Real Canadian Superstore", "T&T Supermarket"];
+  var library = { meals: [], chores: [] };
+  window.plateBroom = {
+    calendar: calendar,
+    library: library,
+    repeatDates: repeatDates,
+    mergeGrocery: mergeGrocery,
+    groceryModel: groceryModel
+  };
   var hovercard = document.getElementById("hovercard");
   var viewMonthBtn = document.getElementById("view-month");
   var viewWeekBtn = document.getElementById("view-week");
@@ -99,7 +129,389 @@
   var trayChoresBtn = document.getElementById("tray-chores");
 
   function emptyDay() {
-    return { breakfast: null, lunch: null, dinner: null, chores: [] };
+    return { breakfast: null, lunch: null, dinner: null, snack1: null, snack2: null, chores: [] };
+  }
+
+  function snackById(id) {
+    for (var i = 0; i < state.snacks.length; i++) {
+      if (state.snacks[i].id === id) return state.snacks[i];
+    }
+    return null;
+  }
+
+  function snackName(sn) {
+    var text = String(sn.name || "").replace(/^\s+|\s+$/g, "");
+    if (text) return text;
+    return sn.id === "snack1" ? "Snack" : "Snack 2";
+  }
+
+  function slotLabel(id) {
+    if (SLOT_LAB[id]) return SLOT_LAB[id];
+    var sn = snackById(id);
+    return sn ? snackName(sn) : id;
+  }
+
+  function orderedSlots(enabledOnly) {
+    var buckets = {
+      "before-breakfast": [],
+      "breakfast": ["breakfast"],
+      "after-breakfast": [],
+      "lunch": ["lunch"],
+      "after-lunch": [],
+      "dinner": ["dinner"],
+      "after-dinner": []
+    };
+    state.snacks.forEach(function (sn) {
+      if (enabledOnly && !sn.enabled) return;
+      var key = buckets[sn.after] ? sn.after : "after-lunch";
+      buckets[key].push(sn.id);
+    });
+    return buckets["before-breakfast"]
+      .concat(buckets.breakfast)
+      .concat(buckets["after-breakfast"])
+      .concat(buckets.lunch)
+      .concat(buckets["after-lunch"])
+      .concat(buckets.dinner)
+      .concat(buckets["after-dinner"]);
+  }
+
+  function enabledSlots() {
+    return orderedSlots(true);
+  }
+
+  function slotMarks() {
+    var marks = {};
+    var seen = {};
+    enabledSlots().forEach(function (id) {
+      var base = SLOT_MARK[id];
+      if (!base) {
+        var sn = snackById(id);
+        base = (sn ? snackName(sn) : "S").slice(0, 1).toUpperCase() || "S";
+      }
+      var mark = base;
+      if (seen[mark]) {
+        var n = 2;
+        while (seen[base + n]) n += 1;
+        mark = base + n;
+      }
+      seen[mark] = true;
+      marks[id] = mark;
+    });
+    return marks;
+  }
+
+  function nextId(prefix) {
+    idSeq += 1;
+    return prefix + idSeq;
+  }
+
+  function ing(name, qty, unit, store) {
+    return { name: name, qty: qty, unit: unit, store: store };
+  }
+
+  function buildLibrary() {
+    var meals = [
+      ["m-rice", "Egg fried rice", [ing("rice", 200, "g", "T&T Supermarket"), ing("egg", 2, "", "Real Canadian Superstore")]],
+      ["m-congee", "Congee", [ing("rice", 150, "g", "T&T Supermarket"), ing("ginger", 10, "g", "T&T Supermarket")]],
+      ["m-pasta", "Pasta bake", [ing("pasta", 300, "g", "Real Canadian Superstore"), ing("cheese", 100, "g", "Costco")]],
+      ["m-long", LONG_MEAL, [ing("barley", 150, "g", "Real Canadian Superstore"), ing("mushroom", 100, "g", "T&T Supermarket")]],
+      ["m-oat", "Oatmeal and fruit", [ing("oats", 60, "g", "Costco"), ing("apple", 1, "", "T&T Supermarket")]],
+      ["m-pan", "Pancakes", [ing("flour", 80, "g", "Costco"), ing("egg", 2, "", "Real Canadian Superstore")]],
+      ["m-lentil", "Lentil soup", [ing("lentils", 200, "g", "Real Canadian Superstore"), ing("onion", 1, "", "Real Canadian Superstore")]],
+      ["m-taco", "Veggie tacos", [ing("tortilla", 6, "", "Real Canadian Superstore"), ing("pepper", 1, "", "T&T Supermarket")]],
+      ["m-salmon", "Salmon rice bowls", [ing("salmon", 300, "g", "Costco"), ing("rice", 180, "g", "T&T Supermarket")]],
+      ["m-wrap", "Turkey wraps", [ing("turkey", 200, "g", "Costco"), ing("tortilla", 4, "", "Real Canadian Superstore")]],
+      ["m-beef", "Beef & broccoli", [ing("beef", 300, "g", "Costco"), ing("broccoli", 200, "g", "T&T Supermarket")]],
+      ["m-chicken", "Sheet-pan chicken", [ing("chicken", 500, "g", "Costco"), ing("potato", 2, "", "Real Canadian Superstore")]],
+      ["m-oat2", "Oatmeal & fruit", [ing("oats", 60, "g", "Costco"), ing("apple", 1, "", "T&T Supermarket")]]
+    ];
+    library.meals = meals.map(function (row, index) {
+      return { id: row[0], name: row[1], ingredients: row[2], defaultProfile: null, tray: index < 10 };
+    });
+    library.chores = CHORE_NAMES.concat(["Clean bathrooms", "Recycling out", "Change sheets"]).map(function (name, i) {
+      return { id: "ch-" + i, name: name, defaultProfile: null };
+    });
+  }
+
+  function libraryMealByName(name) {
+    for (var i = 0; i < library.meals.length; i++) {
+      if (library.meals[i].name === name) return library.meals[i];
+    }
+    return null;
+  }
+
+  function libraryChoreByName(name) {
+    for (var i = 0; i < library.chores.length; i++) {
+      if (library.chores[i].name === name) return library.chores[i];
+    }
+    return null;
+  }
+
+  function copyMeal(m) {
+    if (typeof m === "string") {
+      var lib = libraryMealByName(m);
+      return { name: m, mealId: lib ? lib.id : null, profileId: null };
+    }
+    return { name: m.name, mealId: m.mealId || null, profileId: m.profileId || null };
+  }
+
+  function mealArray(value) {
+    if (!value) return null;
+    var list = typeof value === "string" ? [value] : value;
+    if (!list.length) return null;
+    return list.map(copyMeal);
+  }
+
+  function slotIsOn(slot) {
+    if (SLOT_LAB[slot]) return true;
+    var sn = snackById(slot);
+    return !!(sn && sn.enabled);
+  }
+
+  function visibleMeals(day, slot) {
+    if (!slotIsOn(slot)) return [];
+    var list = day && day[slot] ? day[slot] : [];
+    if (!state.toggles.multi) return list.slice(0, 1);
+    return list.slice();
+  }
+
+  function profileById(id) {
+    for (var i = 0; i < state.profiles.length; i++) {
+      if (state.profiles[i].id === id) return state.profiles[i];
+    }
+    return null;
+  }
+
+  function initials(profileId) {
+    if (!state.toggles.profiles || !profileId) return "";
+    var profile = profileById(profileId);
+    if (!profile || !profile.name) return "";
+    var parts = String(profile.name).replace(/^\s+|\s+$/g, "").split(/\s+/);
+    var out = "";
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i]) out += parts[i].slice(0, 1).toUpperCase();
+    }
+    return out;
+  }
+
+  function mealLabel(day, slot) {
+    return visibleMeals(day, slot).map(function (meal) {
+      var mark = initials(meal.profileId);
+      var time = state.toggles.times ? " · " + slotTime(slot) : "";
+      return meal.name + (mark ? " " + mark : "") + time;
+    }).join(", ");
+  }
+
+  function slotTime(slot) {
+    if (state.slotTimes[slot]) return state.slotTimes[slot];
+    if (slot === "breakfast") return "08:00";
+    if (slot === "lunch") return "12:00";
+    if (slot === "dinner") return "18:00";
+    if (slot === "snack1") return "10:00";
+    return "15:00";
+  }
+
+  function copyChore(c, iso) {
+    if (typeof c === "string") {
+      return { id: nextId("c"), name: c, repeat: null, profileId: null, done: false, origin: iso || null };
+    }
+    return {
+      id: c.id,
+      name: c.name,
+      repeat: c.repeat || null,
+      profileId: c.profileId || null,
+      done: !!c.done,
+      doneByDate: c.doneByDate ? Object.assign({}, c.doneByDate) : {},
+      origin: c.origin || iso || null
+    };
+  }
+
+  function repeatDates(rule, originISO, startISO, endISO) {
+    var out = [];
+    if (!originISO) return out;
+    var origin = parseISO(originISO);
+    var start = parseISO(startISO);
+    var end = parseISO(endISO);
+    if (origin > end || end < start) return out;
+    if (!rule) {
+      if (origin >= start && origin <= end) out.push(originISO);
+      return out;
+    }
+    if (rule === "daily") {
+      for (var day = new Date(origin.getTime()); day <= end; day = addDays(day, 1)) {
+        if (day >= start) out.push(isoOf(day));
+      }
+      return out;
+    }
+    if (rule === "weekly") {
+      var weekday = origin.getDay();
+      for (var cursor = new Date(start.getTime()); cursor <= end; cursor = addDays(cursor, 1)) {
+        if (cursor.getDay() === weekday && cursor >= origin) out.push(isoOf(cursor));
+      }
+      return out;
+    }
+    if (rule === "monthly") {
+      var dom = origin.getDate();
+      var y = origin.getFullYear();
+      var m = origin.getMonth();
+      while (new Date(y, m, 1) <= end) {
+        var dim = new Date(y, m + 1, 0).getDate();
+        if (dom <= dim) {
+          var when = new Date(y, m, dom);
+          if (when >= origin && when >= start && when <= end) out.push(isoOf(when));
+        }
+        m += 1;
+        if (m > 11) { m = 0; y += 1; }
+      }
+    }
+    return out;
+  }
+
+  function choresOn(iso) {
+    var direct = (getDay(iso).chores || []).slice();
+    if (!state.toggles.repeat) return direct;
+    var extra = [];
+    Object.keys(plan).forEach(function (originISO) {
+      if (originISO === iso) return;
+      (plan[originISO].chores || []).forEach(function (chore) {
+        if (!chore || !chore.repeat || chore.origin !== originISO) return;
+        if (repeatDates(chore.repeat, chore.origin, iso, iso).length) {
+          extra.push({
+            id: chore.id,
+            name: chore.name,
+            repeat: chore.repeat,
+            profileId: chore.profileId,
+            done: !!(chore.doneByDate && chore.doneByDate[iso]),
+            doneByDate: chore.doneByDate || {},
+            origin: chore.origin,
+            generated: true
+          });
+        }
+      });
+    });
+    return direct.concat(extra);
+  }
+
+  function choreNames(iso) {
+    return choresOn(iso).map(function (chore) {
+      var mark = initials(chore.profileId);
+      return chore.name + (mark ? " " + mark : "");
+    });
+  }
+
+  function normalizePlan() {
+    Object.keys(plan).forEach(function (iso) {
+      var day = plan[iso];
+      ["breakfast", "lunch", "dinner", "snack1", "snack2"].forEach(function (slot) {
+        day[slot] = mealArray(day[slot]);
+      });
+      day.chores = (day.chores || []).map(function (chore) { return copyChore(chore, iso); });
+    });
+  }
+
+  function ingredientKey(name) {
+    return String(name || "").replace(/^\s+|\s+$/g, "").toLowerCase();
+  }
+
+  function storeFor(ingredient) {
+    var key = ingredientKey(ingredient.name);
+    if (state.storeMap[key]) return state.storeMap[key];
+    return ingredient.store || "Unassigned";
+  }
+
+  function formatQty(n) {
+    var rounded = Math.round((Number(n) || 0) * 100) / 100;
+    return rounded.toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1");
+  }
+
+  function mergeGrocery(rows) {
+    var buckets = [];
+    rows.forEach(function (row) {
+      var clean = String(row.name || "").replace(/^\s+|\s+$/g, "");
+      var key = ingredientKey(clean);
+      var found = null;
+      for (var i = 0; i < buckets.length; i++) {
+        if (buckets[i].key === key) { found = buckets[i]; break; }
+      }
+      if (!found) {
+        found = { key: key, name: clean, units: {}, order: [], store: row.store || "Unassigned" };
+        buckets.push(found);
+      }
+      var unit = row.unit == null ? "" : String(row.unit);
+      if (!Object.prototype.hasOwnProperty.call(found.units, unit)) {
+        found.units[unit] = 0;
+        found.order.push(unit);
+      }
+      found.units[unit] += Number(row.qty) || 0;
+      if (row.store) found.store = row.store;
+    });
+    return buckets.map(function (bucket) {
+      var text = bucket.order.map(function (unit) {
+        var qty = formatQty(bucket.units[unit]);
+        return unit ? qty + " " + unit : qty;
+      }).join(" + ");
+      return { name: bucket.name, key: bucket.key, qtyText: text, store: bucket.store };
+    });
+  }
+
+  function groceryStart() {
+    var anchor = TODAY;
+    if (state.view === "week") anchor = firstFullyVisible();
+    var date = parseISO(anchor);
+    return isoOf(addDays(date, -date.getDay()));
+  }
+
+  function groceryModel(startISO) {
+    var rows = [];
+    for (var i = 0; i < 7; i++) {
+      var iso = isoOf(addDays(parseISO(startISO), i));
+      var day = getDay(iso);
+      enabledSlots().forEach(function (slot) {
+        visibleMeals(day, slot).forEach(function (meal) {
+          var lib = null;
+          if (meal.mealId) {
+            for (var n = 0; n < library.meals.length; n++) {
+              if (library.meals[n].id === meal.mealId) lib = library.meals[n];
+            }
+          }
+          if (!lib) lib = libraryMealByName(meal.name);
+          if (!lib) {
+            rows.push({
+              name: (meal.name || "Meal") + " (recipe missing)",
+              qty: 1,
+              unit: "",
+              store: "Unassigned"
+            });
+            return;
+          }
+          lib.ingredients.forEach(function (item) {
+            rows.push({
+              name: item.name,
+              qty: item.qty,
+              unit: item.unit,
+              store: storeFor(item)
+            });
+          });
+        });
+      });
+    }
+    var lines = mergeGrocery(rows);
+    var groups = [];
+    STORES.concat(["Unassigned"]).forEach(function (store) {
+      var items = lines.filter(function (line) { return line.store === store; });
+      if (items.length) groups.push({ store: store, items: items });
+    });
+    return { start: startISO, end: isoOf(addDays(parseISO(startISO), 6)), groups: groups, lines: lines };
+  }
+
+  function weekTitle(startISO) {
+    var start = parseISO(startISO);
+    var end = addDays(start, 6);
+    var left = MON_SHORT[start.getMonth()] + " " + start.getDate();
+    var right = start.getMonth() === end.getMonth()
+      ? String(end.getDate())
+      : MON_SHORT[end.getMonth()] + " " + end.getDate();
+    return left + " – " + right;
   }
 
   function getDay(iso) {
@@ -112,8 +524,7 @@
   }
 
   function cloneDay(iso) {
-    var d = getDay(iso);
-    return { breakfast: d.breakfast, lunch: d.lunch, dinner: d.dinner, chores: d.chores.slice() };
+    return cloneDayFrom(getDay(iso));
   }
 
   function pad(n) { return n < 10 ? "0" + n : String(n); }
@@ -146,6 +557,8 @@
       breakfast: breakfast,
       lunch: lunch,
       dinner: dinner,
+      snack1: null,
+      snack2: null,
       chores: chores ? chores.slice() : []
     };
   }
@@ -215,34 +628,38 @@
       num.textContent = String(dt.getDate());
       cell.appendChild(num);
 
-      var anyMeal = day.breakfast || day.lunch || day.dinner;
-      if (anyMeal || (day.chores && day.chores.length)) {
+      var slotsNow = enabledSlots();
+      var anyMeal = false;
+      slotsNow.forEach(function (slot) {
+        if (visibleMeals(day, slot).length) anyMeal = true;
+      });
+      var choreList = choresOn(iso);
+      if (anyMeal || choreList.length) {
         var ticks = document.createElement("span");
         ticks.className = "ticks";
         ticks.setAttribute("aria-hidden", "true");
-        SLOTS.forEach(function (slot) {
+        slotsNow.forEach(function (slot) {
           var mark = document.createElement("i");
-          if (day[slot]) mark.className = "on";
+          var count = visibleMeals(day, slot).length;
+          if (count) mark.className = count > 1 ? "on more" : "on";
           ticks.appendChild(mark);
         });
         cell.appendChild(ticks);
       }
-      if (day.chores && day.chores.length) {
+      if (choreList.length) {
         var br = document.createElement("span");
         br.className = "br";
         br.appendChild(svgHost(ICON.broom));
-        var count = day.chores.length === 1 ? "1 chore" : day.chores.length + " chores";
-        br.appendChild(document.createTextNode(count));
+        var choreText = document.createElement("span");
+        choreText.className = "chore-label";
+        choreText.dataset.count = String(choreList.length);
+        choreText.textContent = choreList.length === 1 ? "1 chore" : choreList.length + " chores";
+        br.appendChild(choreText);
         cell.appendChild(br);
-      }
-      if (state.just && state.just.iso === iso) {
-        var lbl = document.createElement("span");
-        lbl.className = "lbl";
-        lbl.textContent = state.just.label;
-        cell.appendChild(lbl);
       }
       monthGrid.appendChild(cell);
     }
+    fitMonthGrid();
   }
 
   function renderWeek() {
@@ -294,22 +711,44 @@
       main.appendChild(dh);
 
       var meals = 0;
-      SLOTS.forEach(function (slot) {
-        if (!day[slot]) return;
+      var marks = slotMarks();
+      var slotsNow = enabledSlots();
+      slotsNow.forEach(function (slot) {
+        var labelText = mealLabel(day, slot);
+        if (!labelText) return;
         meals += 1;
         var line = document.createElement("p");
         line.className = "ml";
         var b = document.createElement("b");
-        b.textContent = SLOT_MARK[slot];
+        b.textContent = marks[slot];
         line.appendChild(b);
-        line.appendChild(document.createTextNode(" " + day[slot]));
+        line.appendChild(document.createTextNode(" " + labelText));
         main.appendChild(line);
       });
-      if (day.chores && day.chores.length) {
+      var choreText = choreNames(iso);
+      if (choreText.length) {
         var ch = document.createElement("p");
         ch.className = "chs";
         ch.appendChild(svgHost(ICON.broom));
-        ch.appendChild(document.createTextNode(day.chores.join(" · ")));
+        var names = document.createElement("span");
+        names.className = "chnames";
+        names.textContent = choreText.join(" · ");
+        ch.appendChild(names);
+        if (state.toggles.checks) {
+          choresOn(iso).forEach(function (chore) {
+            var hit = document.createElement("label");
+            hit.className = "tick-hit";
+            var box = document.createElement("input");
+            box.type = "checkbox";
+            box.checked = isDone(chore, iso);
+            box.setAttribute("aria-label", "Done " + chore.name);
+            box.addEventListener("change", function () {
+              markDone(chore, iso, box.checked);
+            });
+            hit.appendChild(box);
+            ch.appendChild(hit);
+          });
+        }
         main.appendChild(ch);
       } else if (!meals) {
         var quiet = document.createElement("p");
@@ -320,19 +759,23 @@
 
       var slots = document.createElement("div");
       slots.className = "wslots";
-      SLOTS.forEach(function (slot) {
+      slotsNow.forEach(function (slot) {
         var btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "wslot " + (day[slot] ? "filled" : "empty");
+        var shown = mealLabel(day, slot);
+        btn.className = "wslot " + (shown ? "filled" : "empty");
+        if (state.just && state.just.iso === iso && state.just.slot === slot) btn.classList.add("just");
         btn.dataset.date = iso;
         btn.dataset.slot = slot;
-        btn.setAttribute("aria-label", day[slot] ? SLOT_LAB[slot] + ", " + day[slot] : SLOT_LAB[slot] + ", empty");
+        var label = slotLabel(slot);
+        var timed = state.toggles.times ? ", " + slotTime(slot) : "";
+        btn.setAttribute("aria-label", shown ? label + timed + ", " + shown : label + timed + ", empty");
         var lab = document.createElement("span");
         lab.className = "wlab";
-        lab.textContent = SLOT_MARK[slot];
+        lab.textContent = marks[slot];
         var mark = document.createElement("span");
         mark.className = "mark";
-        mark.textContent = day[slot] ? "●" : "+";
+        mark.textContent = shown ? "●" : "+";
         btn.append(lab, mark);
         slots.appendChild(btn);
       });
@@ -394,13 +837,16 @@
   function updateStripFromScroll() {
     if (weekView.hidden) return;
     var iso = firstFullyVisible();
+    state.weekAnchor = iso;
     renderStrip(iso);
     titleEl.textContent = weekRange(iso);
   }
 
   function renderTray() {
     trayCards.replaceChildren();
-    var names = state.tray === "meal" ? MEALS : CHORES;
+    var names = state.tray === "meal"
+      ? library.meals.filter(function (meal) { return meal.tray !== false; }).map(function (meal) { return meal.name; })
+      : library.chores.map(function (chore) { return chore.name; });
     var kind = state.tray === "meal" ? "meal" : "chore";
     names.forEach(function (name) {
       var chip = document.createElement("div");
@@ -415,9 +861,8 @@
       chip.appendChild(nm);
       trayCards.appendChild(chip);
     });
-    hint.textContent = kind === "meal"
-      ? "Release on a day to place a meal, or hold 0.75 seconds to choose a slot."
-      : "Release on a day to add a chore, or hold 0.75 seconds to see that day.";
+    if (state.didPlace) hint.hidden = true;
+    else hint.textContent = "Drop on a day, or hold to pick a slot.";
     trayCards.querySelectorAll(".chip").forEach(function (chip) {
       var on = state.selected && state.selected.kind === chip.dataset.kind && state.selected.name === chip.dataset.name;
       chip.classList.toggle("selected", !!on);
@@ -439,12 +884,6 @@
     trayChoresBtn.setAttribute("aria-pressed", kind === "chore" ? "true" : "false");
   }
 
-  function placeToast() {
-    var tray = document.getElementById("tray");
-    var gap = tray.offsetHeight + 8;
-    toast.style.bottom = gap + "px";
-  }
-
   function setView(view) {
     state.view = view;
     monthView.hidden = view !== "month";
@@ -454,7 +893,12 @@
     viewMonthBtn.setAttribute("aria-pressed", view === "month" ? "true" : "false");
     viewWeekBtn.setAttribute("aria-pressed", view === "week" ? "true" : "false");
     if (view === "month") {
-      titleEl.innerHTML = "December <small>2026</small>";
+      titleEl.replaceChildren();
+      titleEl.appendChild(document.createTextNode("December "));
+      var small = document.createElement("small");
+      small.textContent = "2026";
+      titleEl.appendChild(small);
+      fitMonthGrid();
     } else {
       titleEl.textContent = "Week";
       updateStripFromScroll();
@@ -464,6 +908,8 @@
   }
 
   function setTray(kind) {
+    clearSelection();
+    if (state.popupMode === "pick") closePopup();
     state.tray = kind;
     renderTray();
   }
@@ -504,7 +950,7 @@
     for (var i = 0; i < stack.length; i++) {
       var node = stack[i];
       if (!node || !node.closest) continue;
-      if (node.closest("#overlay, #toast, #ghost, #hovercard")) continue;
+      if (node.closest("#overlay, #ghost, #hovercard")) continue;
       var date = node.closest("[data-date]");
       if (date && !date.closest("[hidden]")) return date;
     }
@@ -535,7 +981,7 @@
     for (var i = 0; i < stack.length; i++) {
       var node = stack[i];
       if (!node || !node.closest) continue;
-      if (node.closest("#toast, #ghost, #hovercard")) continue;
+      if (node.closest("#ghost, #hovercard")) continue;
       var slot = node.closest("[data-slot], [data-drop]");
       if (slot && slot.closest("#pop")) return slot;
     }
@@ -570,6 +1016,10 @@
     }
     cap.hidden = false;
     cap.textContent = String(parseISO(key).getDate());
+    var head = document.querySelector(".hd").getBoundingClientRect();
+    var appR = app.getBoundingClientRect();
+    cap.style.top = Math.round(head.bottom - appR.top + 2) + "px";
+    cap.style.left = "50%";
   }
 
   function overlaps(a, b) {
@@ -640,6 +1090,7 @@
   }
 
   function startDrag(x, y) {
+    clearTimeout(state.highlightTimer);
     state.dragging = true;
     hideHover();
     showGhost();
@@ -697,7 +1148,7 @@
     el.dataset.slot = slot;
     var lab = document.createElement("span");
     lab.className = "lab";
-    lab.textContent = SLOT_LAB[slot];
+    lab.textContent = slotLabel(slot);
     var nm = document.createElement("span");
     nm.className = "nm";
     if (filled) {
@@ -714,7 +1165,7 @@
     if (mode === "drag" || mode === "pick") {
       var tag = document.createElement("span");
       tag.className = "tag";
-      tag.textContent = filled ? "Replace this meal" : "Drop here";
+      tag.textContent = filled ? (state.toggles.multi ? "Add another meal" : "Replace this meal") : "Drop here";
       el.appendChild(tag);
     }
     return el;
@@ -731,11 +1182,11 @@
       popSub.textContent = "Held 0.75 seconds · drop on a slot";
     } else if (mode === "drag") {
       popSub.textContent = "Held 0.75 seconds · drop to add";
-    } else if (mode === "pick") {
+    } else     if (mode === "pick") {
       var full = !nextEmpty(iso);
       popSub.textContent = full
-        ? "All three slots are full. Tap one to replace it."
-        : "Tap Breakfast, Lunch, or Dinner.";
+        ? (state.toggles.multi ? "Tap a slot to add another meal." : "All meal slots are full. Tap one to replace it.")
+        : "Tap a meal slot.";
     } else {
       popSub.textContent = "What’s planned";
     }
@@ -749,8 +1200,26 @@
     if (mealDrag || mode === "view" || mode === "pick") {
       var slots = document.createElement("div");
       slots.className = "slots";
-      SLOTS.forEach(function (slot) {
-        slots.appendChild(slotNode(slot, day[slot], mode));
+      enabledSlots().forEach(function (slot) {
+        var text = mealLabel(day, slot);
+        var node = slotNode(slot, text, mode);
+        if (state.toggles.times) {
+          var time = document.createElement("span");
+          time.className = "lab";
+          time.textContent = slotTime(slot);
+          node.insertBefore(time, node.firstChild.nextSibling);
+        }
+        if (state.toggles.profiles && mode === "view") {
+          visibleMeals(day, slot).forEach(function (meal, index) {
+            node.appendChild(profileSelect(meal.profileId, function (id) {
+              meal.profileId = id;
+              renderMonth();
+              renderWeek();
+              fillPopup(iso, "view");
+            }));
+          });
+        }
+        slots.appendChild(node);
       });
       popBody.appendChild(slots);
     }
@@ -760,12 +1229,40 @@
       up1.className = "up";
       up1.textContent = "Chores";
       popBody.appendChild(up1);
-      if (day.chores && day.chores.length) {
-        day.chores.forEach(function (name) {
+      var list = choresOn(iso);
+      if (list.length) {
+        list.forEach(function (chore) {
           var line = document.createElement("div");
           line.className = "chore-line";
+          if (state.toggles.checks) {
+            var box = document.createElement("input");
+            box.type = "checkbox";
+            box.className = "gtick";
+            box.checked = isDone(chore, iso);
+            box.setAttribute("aria-label", "Done " + chore.name);
+            box.addEventListener("change", function () {
+              setChoreDone(chore, iso, box.checked);
+            });
+            line.appendChild(box);
+          }
           line.appendChild(svgHost(ICON.broom));
-          line.appendChild(document.createTextNode(name));
+          var name = document.createElement("span");
+          name.textContent = chore.name + (initials(chore.profileId) ? " " + initials(chore.profileId) : "");
+          line.appendChild(name);
+          if (state.toggles.repeat && !chore.generated) {
+            line.appendChild(repeatSelect(chore));
+          } else if (state.toggles.repeat && chore.repeat) {
+            var note = document.createElement("span");
+            note.className = "sub";
+            note.textContent = chore.repeat;
+            line.appendChild(note);
+          }
+          if (state.toggles.profiles) {
+            line.appendChild(profileSelect(chore.profileId, function (id) {
+              setChoreProfile(chore, id);
+              fillPopup(iso, mode);
+            }));
+          }
           popBody.appendChild(line);
         });
       } else {
@@ -798,6 +1295,19 @@
     }
 
     overlay.hidden = false;
+    setTimeout(cuePopup, 0);
+  }
+
+  function cuePopup() {
+    var pop = document.getElementById("pop");
+    var cue = document.getElementById("pop-more");
+    if (!pop || !cue) return;
+    if (overlay.hidden) {
+      cue.hidden = true;
+      return;
+    }
+    var more = pop.scrollHeight > pop.clientHeight + 4 && pop.scrollTop + pop.clientHeight < pop.scrollHeight - 8;
+    cue.hidden = !more;
   }
 
   function openDragPopup(iso) {
@@ -807,8 +1317,9 @@
 
   function nextEmpty(iso) {
     var day = getDay(iso);
-    for (var i = 0; i < SLOTS.length; i++) {
-      if (!day[SLOTS[i]]) return SLOTS[i];
+    var slots = enabledSlots();
+    for (var i = 0; i < slots.length; i++) {
+      if (!visibleMeals(day, slots[i]).length) return slots[i];
     }
     return null;
   }
@@ -817,6 +1328,60 @@
     var live = document.getElementById("live");
     live.textContent = "";
     live.textContent = text;
+  }
+
+  function showRefuse(text, slotEl) {
+    var note = document.getElementById("refuse");
+    note.hidden = false;
+    note.textContent = text;
+    announce(text);
+    if (slotEl) {
+      slotEl.classList.add("refused");
+      var reduce = false;
+      try { reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (err) { reduce = false; }
+      if (!reduce) slotEl.classList.add("shake");
+    }
+    clearTimeout(state.refuseTimer);
+    state.refuseTimer = setTimeout(function () {
+      note.hidden = true;
+      note.textContent = "";
+      var marks = document.querySelectorAll(".refused");
+      for (var i = 0; i < marks.length; i++) {
+        marks[i].classList.remove("refused");
+        marks[i].classList.remove("shake");
+      }
+    }, 3000);
+  }
+
+  function blockLibraryDelete(message) {
+    var note = document.getElementById("library-note");
+    note.hidden = false;
+    note.textContent = message;
+    announce(message);
+  }
+
+  function mealPlacementNotes(meal) {
+    var notes = [];
+    Object.keys(plan).forEach(function (iso) {
+      ["breakfast", "lunch", "dinner", "snack1", "snack2"].forEach(function (slot) {
+        (plan[iso][slot] || []).forEach(function (item) {
+          if ((meal.id && item.mealId === meal.id) || item.name === meal.name) {
+            notes.push(shortStamp(iso) + " " + slotLabel(slot));
+          }
+        });
+      });
+    });
+    return notes;
+  }
+
+  function chorePlacementNotes(chore) {
+    var notes = [];
+    Object.keys(plan).forEach(function (iso) {
+      (plan[iso].chores || []).forEach(function (item) {
+        if (item.name === chore.name) notes.push(shortStamp(iso));
+      });
+    });
+    return notes;
   }
 
   function renderHistory() {
@@ -843,18 +1408,22 @@
     });
     if (state.history.length > 10) state.history.length = 10;
     renderHistory();
+    refreshUndo();
   }
 
   function applyUndo() {
     if (state.histCursor >= state.history.length) return false;
     var step = state.history[state.histCursor];
     plan[step.iso] = cloneDayFrom(step.before);
+    syncAll();
     state.histCursor += 1;
     state.just = null;
-    hideToast();
+    clearTimeout(state.highlightTimer);
     renderMonth();
     renderWeek();
+    renderGroceries();
     renderHistory();
+    refreshUndo();
     announce("Undid " + step.label);
     return true;
   }
@@ -864,46 +1433,171 @@
     state.histCursor -= 1;
     var step = state.history[state.histCursor];
     plan[step.iso] = cloneDayFrom(step.after);
+    syncAll();
     renderMonth();
     renderWeek();
+    renderGroceries();
     renderHistory();
+    refreshUndo();
     announce("Redid " + step.label);
     return true;
   }
 
   function cloneDayFrom(d) {
-    return { breakfast: d.breakfast, lunch: d.lunch, dinner: d.dinner, chores: d.chores.slice() };
+    function meals(value) {
+      var list = mealArray(value);
+      return list ? list.map(copyMeal) : null;
+    }
+    return {
+      breakfast: meals(d.breakfast),
+      lunch: meals(d.lunch),
+      dinner: meals(d.dinner),
+      snack1: meals(d.snack1),
+      snack2: meals(d.snack2),
+      chores: (d.chores || []).map(function (chore) { return copyChore(chore, null); })
+    };
+  }
+
+  function syncDay(iso) {
+    var day = getDay(iso);
+    var desired = [];
+    ["breakfast", "lunch", "dinner", "snack1", "snack2"].forEach(function (slot) {
+      if (!slotIsOn(slot)) return;
+      visibleMeals(day, slot).forEach(function (meal, index) {
+        var timed = !!state.toggles.times;
+        desired.push({
+          kind: "meal",
+          name: meal.name,
+          date: iso,
+          allDay: !timed,
+          slot: slot,
+          start: timed ? slotTime(slot) : null,
+          end: null,
+          mealIndex: index,
+          choreIndex: null
+        });
+      });
+    });
+    choresOn(iso).forEach(function (chore, index) {
+      desired.push({
+        kind: "chore",
+        name: chore.name,
+        date: iso,
+        allDay: true,
+        slot: null,
+        start: null,
+        end: null,
+        mealIndex: null,
+        choreIndex: index
+      });
+    });
+    var existing = calendar.list().filter(function (event) { return event.date === iso; });
+    var used = {};
+    desired.forEach(function (want) {
+      var found = null;
+      for (var i = 0; i < existing.length; i++) {
+        var event = existing[i];
+        if (used[event.id] || event.kind !== want.kind) continue;
+        if (want.kind === "meal" && event.slot === want.slot && ((event.mealIndex == null && want.mealIndex === 0) || event.mealIndex === want.mealIndex)) found = event;
+        if (want.kind === "chore" && event.choreIndex === want.choreIndex) found = event;
+        if (found) break;
+      }
+      if (found) {
+        used[found.id] = true;
+        calendar.update(found.id, want);
+      } else {
+        used[calendar.create(want).id] = true;
+      }
+    });
+    existing.forEach(function (event) {
+      if (!used[event.id]) calendar.delete(event.id);
+    });
+  }
+
+  function refreshUndo() {
+    var canUndo = state.histCursor < state.history.length;
+    var canRedo = state.histCursor > 0;
+    undoBtn.disabled = !canUndo;
+    undoBtn.setAttribute("aria-disabled", canUndo ? "false" : "true");
+    ["settings-undo", "settings-redo"].forEach(function (id, index) {
+      var button = document.getElementById(id);
+      var on = index === 0 ? canUndo : canRedo;
+      button.disabled = !on;
+      button.setAttribute("aria-disabled", on ? "false" : "true");
+    });
+  }
+
+  function armHighlight() {
+    clearTimeout(state.highlightTimer);
+    var reduce = false;
+    try {
+      reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    } catch (err) {
+      reduce = false;
+    }
+    if (reduce) return;
+    state.highlightTimer = setTimeout(function () {
+      state.highlightTimer = 0;
+      state.just = null;
+      renderMonth();
+      renderWeek();
+      if (state.view === "week") updateStripFromScroll();
+    }, 1600);
   }
 
   function placeMeal(iso, slot, name) {
     var before = cloneDay(iso);
-    ensure(iso)[slot] = name;
-    var label = name + " → " + shortStamp(iso) + " " + slot;
+    var day = ensure(iso);
+    var lib = libraryMealByName(name);
+    var meal = {
+      name: name,
+      mealId: lib ? lib.id : null,
+      profileId: lib && lib.defaultProfile ? lib.defaultProfile : null
+    };
+    var list = day[slot] ? day[slot].slice() : [];
+    if (state.toggles.multi) list.push(meal);
+    else if (!list.length) list = [meal];
+    else list[0] = meal;
+    day[slot] = list;
+    state.didPlace = true;
+    syncAll();
+    var label = name + " → " + shortStamp(iso) + " " + slotLabel(slot);
     pushHistory(iso, before, label);
-    state.just = { iso: iso, label: SLOT_LAB[slot] };
+    state.just = { iso: iso, slot: slot, label: slotLabel(slot) };
     state.pending = null;
     closePopup();
     clearSelection();
     renderMonth();
     renderWeek();
-    showToast(label);
+    renderGroceries();
+    armHighlight();
     announce("Placed " + label);
   }
 
   function placeChore(iso, name) {
     var before = cloneDay(iso);
-    var chores = ensure(iso).chores.slice();
-    chores.push(name);
-    ensure(iso).chores = chores;
+    var lib = libraryChoreByName(name);
+    var chore = {
+      id: nextId("c"),
+      name: name,
+      repeat: null,
+      profileId: lib && lib.defaultProfile ? lib.defaultProfile : null,
+      done: false,
+      origin: iso
+    };
+    ensure(iso).chores = (ensure(iso).chores || []).concat([chore]);
+    state.didPlace = true;
+    syncAll();
     var label = name + " → " + shortStamp(iso);
     pushHistory(iso, before, label);
-    state.just = { iso: iso, label: "Chore" };
+    state.just = { iso: iso, slot: "", label: "Chore" };
     state.pending = null;
     closePopup();
     clearSelection();
     renderMonth();
     renderWeek();
-    showToast(label);
+    renderGroceries();
+    armHighlight();
     announce("Placed " + label);
   }
 
@@ -919,13 +1613,18 @@
     state.pending = item;
     hideHover();
     fillPopup(iso, "pick");
-    if (becauseFull) popSub.textContent = "All three slots are full. Tap one to replace it.";
+    if (becauseFull) {
+      popSub.textContent = state.toggles.multi
+        ? "Tap a slot to add another meal."
+        : "All meal slots are full. Tap one to replace it.";
+    }
     announce("Choose a slot for " + item.name);
     armSwallow();
   }
 
   function clearSelection() {
     state.selected = null;
+    state.pending = null;
     renderTray();
   }
 
@@ -943,26 +1642,6 @@
       if (slot && !slot.closest("[hidden]")) return slot;
     }
     return null;
-  }
-
-  function showToast(title) {
-    clearTimeout(state.toastTimer);
-    toastTitle.textContent = title;
-    toastSub.textContent = "Undo reverses this placement";
-    placeToast();
-    toast.hidden = false;
-    state.toastTimer = setTimeout(function () {
-      hideToast();
-      state.just = null;
-      renderMonth();
-      renderWeek();
-    }, UNDO_MS);
-  }
-
-  function hideToast() {
-    clearTimeout(state.toastTimer);
-    state.toastTimer = 0;
-    toast.hidden = true;
   }
 
   function armSwallow() {
@@ -991,6 +1670,7 @@
         placeMeal(wslot.dataset.date, wslot.dataset.slot, item.name);
       } else {
         announce("Meal slots do not take a chore. Drop on the day.");
+        showRefuse("Meal slots do not take a chore.", wslot);
       }
       endGesture();
       armSwallow();
@@ -1050,19 +1730,19 @@
     h.className = "serif";
     h.textContent = heading(iso);
     hovercard.appendChild(h);
-    SLOTS.forEach(function (slot) {
+    enabledSlots().forEach(function (slot) {
       var p = document.createElement("p");
       var b = document.createElement("b");
-      b.textContent = SLOT_LAB[slot];
+      b.textContent = slotLabel(slot);
       p.appendChild(b);
-      p.appendChild(document.createTextNode(day[slot] || "Empty"));
+      p.appendChild(document.createTextNode(mealLabel(day, slot) || "Empty"));
       hovercard.appendChild(p);
     });
     var chores = document.createElement("p");
     var cb = document.createElement("b");
     cb.textContent = "Chores";
     chores.appendChild(cb);
-    chores.appendChild(document.createTextNode(day.chores && day.chores.length ? day.chores.join(", ") : "None"));
+    chores.appendChild(document.createTextNode(choreNames(iso).length ? choreNames(iso).join(", ") : "None"));
     hovercard.appendChild(chores);
     hovercard.hidden = false;
     var appR = app.getBoundingClientRect();
@@ -1089,8 +1769,9 @@
       e.preventDefault();
       return;
     }
+    if (e.target.closest && e.target.closest("input, select, textarea")) return;
     if (e.target.closest && e.target.closest("button") && !(e.target.closest(".wslot"))) return;
-    if (state.selected && e.target.closest && !e.target.closest(".chip, [data-date], .wslot, #pop, #toast, #settings, button")) {
+    if (state.selected && e.target.closest && !e.target.closest(".chip, [data-date], .wslot, #pop, #settings, button, input, select, label")) {
       clearSelection();
     }
     var chip = e.target.closest && e.target.closest("#tray .chip");
@@ -1182,6 +1863,7 @@
     }
     if (state.selected && state.selected.kind === "chore" && slot) {
       announce("Meal slots do not take a chore. Tap the day.");
+      showRefuse("Meal slots do not take a chore.", document.querySelector('#week-list [data-date="' + cssAttr(date) + '"][data-slot="' + cssAttr(slot) + '"]'));
       return;
     }
     if (state.selected && state.selected.kind === "meal") {
@@ -1257,8 +1939,8 @@
 
   viewMonthBtn.addEventListener("click", function () { setView("month"); });
   viewWeekBtn.addEventListener("click", function () { setView("week"); });
-  trayMealsBtn.addEventListener("click", function () { clearSelection(); setTray("meal"); });
-  trayChoresBtn.addEventListener("click", function () { clearSelection(); setTray("chore"); });
+  onPress("tray-meals", function () { setTray("meal"); });
+  onPress("tray-chores", function () { setTray("chore"); });
   popClose.addEventListener("pointerup", function (e) {
     if (e.button !== 0) return;
     state.closeFromPointer = performance.now();
@@ -1276,18 +1958,8 @@
       closePopup();
     }
   });
-  toastUndo.addEventListener("pointerup", function (e) {
-    if (e.button !== 0) return;
-    state.undoFromPointer = performance.now();
-    doUndo();
-  });
-  toastUndo.addEventListener("click", function () {
-    if (performance.now() - state.undoFromPointer < 400) return;
-    doUndo();
-  });
-  toastUndo.insertBefore(svgHost(ICON.undo), toastUndo.firstChild);
-  document.getElementById("settings-open").innerHTML = ICON.gear;
   document.getElementById("settings-close").innerHTML = ICON.close;
+  document.getElementById("groceries-close").innerHTML = ICON.close;
   function onPress(id, fn) {
     document.getElementById(id).addEventListener("pointerup", function (e) {
       if (e.button !== 0) return;
@@ -1295,12 +1967,30 @@
       fn();
     });
   }
+  onPress("undo-btn", function () {
+    if (undoBtn.disabled) return;
+    applyUndo();
+  });
   onPress("settings-open", function () {
+    document.getElementById("groceries").hidden = true;
     document.getElementById("settings").hidden = false;
+    renderSnackSettings();
+    renderOptions();
+    renderTimes();
+    renderProfiles();
+    renderLibraries();
     renderHistory();
   });
   onPress("settings-close", function () {
     document.getElementById("settings").hidden = true;
+  });
+  onPress("groceries-open", function () {
+    document.getElementById("settings").hidden = true;
+    document.getElementById("groceries").hidden = false;
+    renderGroceries();
+  });
+  onPress("groceries-close", function () {
+    document.getElementById("groceries").hidden = true;
   });
   onPress("settings-undo", applyUndo);
   onPress("settings-redo", applyRedo);
@@ -1310,6 +2000,7 @@
     if (!slot) return;
     placeMeal(state.popupDate, slot.dataset.slot, state.pending.name);
   });
+  document.getElementById("pop").addEventListener("scroll", cuePopup, { passive: true });
   document.getElementById("split-handle").addEventListener("keydown", function (e) {
     if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
     e.preventDefault();
@@ -1339,16 +2030,639 @@
     handle.setAttribute("aria-valuemin", String(TRAY_MIN));
     handle.setAttribute("aria-valuemax", String(max));
     handle.setAttribute("aria-valuenow", String(state.trayPx));
+    fitMonthGrid();
   }
 
+  function rectOf(el) {
+    if (!el) return null;
+    var style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") return null;
+    var rect = el.getBoundingClientRect();
+    if (rect.width < 0.5 || rect.height < 0.5) return null;
+    return rect;
+  }
+
+  function boxesHit(a, b) {
+    return !(a.right <= b.left + 0.6 || a.left >= b.right - 0.6 || a.bottom <= b.top + 0.6 || a.top >= b.bottom - 0.6);
+  }
+
+  function applyChoreLabels(mode) {
+    var labels = monthGrid.querySelectorAll(".chore-label");
+    for (var i = 0; i < labels.length; i++) {
+      var count = Number(labels[i].dataset.count || "0");
+      if (mode === "full") labels[i].textContent = count === 1 ? "1 chore" : count + " chores";
+      else if (mode === "short") labels[i].textContent = count + "c";
+      else if (mode === "count") labels[i].textContent = String(count);
+      else labels[i].textContent = "";
+    }
+  }
+
+  function monthProblems() {
+    var cells = monthGrid.querySelectorAll(".cell");
+    for (var c = 0; c < cells.length; c++) {
+      var cell = cells[c];
+      var bounds = rectOf(cell);
+      if (!bounds) continue;
+      var numEl = cell.querySelector(".num");
+      if (!numEl || !String(numEl.textContent || "").replace(/\s/g, "")) return true;
+      var pieces = [];
+      var num = rectOf(numEl);
+      var label = rectOf(cell.querySelector(".chore-label"));
+      var ticks = rectOf(cell.querySelector(".ticks"));
+      var group = rectOf(cell.querySelector(".br"));
+      if (num) pieces.push(num);
+      if (label) pieces.push(label);
+      if (ticks) pieces.push(ticks);
+      if (!num) return true;
+      var limited = pieces.slice();
+      if (group) limited.push(group);
+      for (var i = 0; i < limited.length; i++) {
+        var piece = limited[i];
+        if (piece.left < bounds.left - 1 || piece.right > bounds.right + 1 || piece.top < bounds.top - 1 || piece.bottom > bounds.bottom + 1) return true;
+      }
+      for (var a = 0; a < pieces.length; a++) {
+        for (var b = a + 1; b < pieces.length; b++) {
+          if (boxesHit(pieces[a], pieces[b])) return true;
+        }
+      }
+      if (group && num && boxesHit(group, num)) return true;
+      if (group && ticks && boxesHit(group, ticks)) return true;
+    }
+    return false;
+  }
+
+  function fitMonthGrid() {
+    if (monthView.hidden) return;
+    var rows = Math.max(1, Math.round(monthGrid.children.length / 7));
+    monthGrid.style.gridTemplateRows = "repeat(" + rows + ", minmax(28px, 1fr))";
+    var modes = ["full", "short", "count", "date"];
+    for (var i = 0; i < modes.length; i++) {
+      monthGrid.dataset.fit = modes[i];
+      applyChoreLabels(modes[i]);
+      if (!monthProblems()) return;
+    }
+    monthGrid.dataset.fit = "date";
+    applyChoreLabels("date");
+  }
+
+  function renderSnackSettings() {
+    var root = document.getElementById("snack-settings");
+    root.replaceChildren();
+    state.snacks.forEach(function (sn, index) {
+      var row = document.createElement("div");
+      row.className = "snack-row";
+
+      var check = document.createElement("label");
+      check.className = "check";
+      var box = document.createElement("input");
+      box.type = "checkbox";
+      box.id = sn.id + "-enabled";
+      box.checked = !!sn.enabled;
+      box.addEventListener("change", function () {
+        sn.enabled = box.checked;
+        syncAll();
+        renderMonth();
+        renderWeek();
+        if (state.view === "week") updateStripFromScroll();
+      });
+      var cap = document.createElement("span");
+      cap.textContent = index === 0 ? "4th meal" : "5th meal";
+      check.append(box, cap);
+
+      var nameField = document.createElement("label");
+      nameField.className = "field";
+      var nameCap = document.createElement("span");
+      nameCap.textContent = "Name";
+      var name = document.createElement("input");
+      name.type = "text";
+      name.id = sn.id + "-name";
+      name.maxLength = 24;
+      name.value = sn.name;
+      name.setAttribute("autocomplete", "off");
+      name.addEventListener("input", function () {
+        sn.name = name.value;
+        renderMonth();
+        renderWeek();
+      });
+      nameField.append(nameCap, name);
+
+      var posField = document.createElement("label");
+      posField.className = "field";
+      var posCap = document.createElement("span");
+      posCap.textContent = "Position";
+      var pos = document.createElement("select");
+      pos.id = sn.id + "-after";
+      SNACK_AFTER.forEach(function (key) {
+        var opt = document.createElement("option");
+        opt.value = key;
+        opt.textContent = SNACK_AFTER_LAB[key];
+        pos.appendChild(opt);
+      });
+      pos.value = sn.after;
+      pos.addEventListener("change", function () {
+        sn.after = pos.value;
+        syncAll();
+        renderMonth();
+        renderWeek();
+      });
+      posField.append(posCap, pos);
+
+      row.append(check, nameField, posField);
+      root.appendChild(row);
+    });
+  }
+
+  function profileSelect(current, onChange) {
+    var sel = document.createElement("select");
+    sel.className = "choice";
+    var none = document.createElement("option");
+    none.value = "";
+    none.textContent = "Assign: none";
+    sel.appendChild(none);
+    state.profiles.forEach(function (profile) {
+      var opt = document.createElement("option");
+      opt.value = profile.id;
+      opt.textContent = profile.name;
+      sel.appendChild(opt);
+    });
+    sel.value = current || "";
+    sel.addEventListener("change", function () { onChange(sel.value || null); });
+    return sel;
+  }
+
+  function ownedChore(chore) {
+    var day = chore.origin && plan[chore.origin];
+    if (!day) return null;
+    var found = null;
+    (day.chores || []).forEach(function (item) {
+      if (item.id === chore.id) found = item;
+    });
+    return found;
+  }
+
+  function isDone(chore, iso) {
+    var item = ownedChore(chore) || chore;
+    return !!(item.doneByDate && item.doneByDate[iso]);
+  }
+
+  function markDone(chore, iso, done) {
+    var item = ownedChore(chore);
+    if (!item) return;
+    if (!item.doneByDate) item.doneByDate = {};
+    if (done) item.doneByDate[iso] = true;
+    else delete item.doneByDate[iso];
+  }
+
+  function setChoreDone(chore, iso, done) {
+    markDone(chore, iso, done);
+    renderWeek();
+  }
+
+  function setChoreProfile(chore, id) {
+    var item = ownedChore(chore);
+    if (item) item.profileId = id;
+    renderMonth();
+    renderWeek();
+  }
+
+  function repeatSelect(chore) {
+    var sel = document.createElement("select");
+    sel.className = "choice";
+    sel.id = "repeat-" + chore.id;
+    [["", "Repeat: once"], ["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"]].forEach(function (pair) {
+      var opt = document.createElement("option");
+      opt.value = pair[0];
+      opt.textContent = pair[1];
+      sel.appendChild(opt);
+    });
+    sel.value = chore.repeat || "";
+    sel.setAttribute("aria-label", "Repeat " + chore.name);
+    sel.addEventListener("change", function () {
+      var item = ownedChore(chore);
+      if (item) {
+        item.repeat = sel.value || null;
+        if (!item.origin) item.origin = state.popupDate;
+      }
+      syncAll();
+      renderMonth();
+      renderWeek();
+      if (state.popupDate) fillPopup(state.popupDate, "view");
+    });
+    return sel;
+  }
+
+  function renderOptions() {
+    var root = document.getElementById("option-settings");
+    root.replaceChildren();
+    [
+      ["multi", "Several meals in one slot"],
+      ["repeat", "Repeating chores"],
+      ["profiles", "Profiles and assignment"],
+      ["checks", "Checklists"],
+      ["times", "Set meal times"]
+    ].forEach(function (row) {
+      var label = document.createElement("label");
+      label.className = "toggle";
+      var input = document.createElement("input");
+      input.type = "checkbox";
+      input.id = "toggle-" + row[0];
+      input.checked = !!state.toggles[row[0]];
+      input.addEventListener("change", function () {
+        state.toggles[row[0]] = input.checked;
+        syncAll();
+        renderMonth();
+        renderWeek();
+        renderGroceries();
+        renderOptions();
+        renderTimes();
+        renderProfiles();
+        renderLibraries();
+      });
+      var span = document.createElement("span");
+      span.textContent = row[1];
+      label.append(input, span);
+      root.appendChild(label);
+    });
+  }
+
+  function renderTimes() {
+    var root = document.getElementById("time-settings");
+    root.replaceChildren();
+    if (!state.toggles.times) return;
+    var heading = document.createElement("p");
+    heading.className = "up";
+    heading.textContent = "Meal times";
+    root.appendChild(heading);
+    enabledSlots().forEach(function (slot) {
+      var field = document.createElement("label");
+      field.className = "field";
+      var cap = document.createElement("span");
+      cap.textContent = slotLabel(slot);
+      var input = document.createElement("input");
+      input.type = "time";
+      input.id = "time-" + slot;
+      input.value = slotTime(slot);
+      input.addEventListener("change", function () {
+        state.slotTimes[slot] = input.value || slotTime(slot);
+        syncAll();
+        renderMonth();
+        renderWeek();
+      });
+      field.append(cap, input);
+      root.appendChild(field);
+    });
+  }
+
+  function renderProfiles() {
+    var root = document.getElementById("profile-settings");
+    root.replaceChildren();
+    if (!state.toggles.profiles) return;
+    var heading = document.createElement("p");
+    heading.className = "up";
+    heading.textContent = "Profiles";
+    root.appendChild(heading);
+    state.profiles.forEach(function (profile) {
+      var field = document.createElement("label");
+      field.className = "field";
+      var cap = document.createElement("span");
+      cap.textContent = "Name";
+      var input = document.createElement("input");
+      input.type = "text";
+      input.id = "profile-" + profile.id;
+      input.maxLength = 24;
+      input.value = profile.name;
+      input.setAttribute("autocomplete", "off");
+      input.addEventListener("input", function () {
+        profile.name = input.value;
+        renderMonth();
+        renderWeek();
+      });
+      field.append(cap, input);
+      root.appendChild(field);
+    });
+    var add = document.createElement("button");
+    add.type = "button";
+    add.className = "add-btn";
+    add.id = "profile-add";
+    add.textContent = "Add profile";
+    add.addEventListener("click", function () {
+      state.profiles.push({ id: nextId("p"), name: "Taylor" });
+      renderProfiles();
+    });
+    root.appendChild(add);
+  }
+
+  function renderMealLibrary() {
+    var root = document.getElementById("meal-library");
+    root.replaceChildren();
+    library.meals.forEach(function (meal) {
+      var block = document.createElement("div");
+      block.className = "lib-block";
+      var name = document.createElement("textarea");
+      name.className = "meal-name";
+      name.rows = 2;
+      name.id = "meal-name-" + meal.id;
+      name.value = meal.name;
+      name.addEventListener("change", function () {
+        var previous = meal.name;
+        var next = name.value.replace(/^\s+|\s+$/g, "") || previous;
+        meal.name = next;
+        name.value = next;
+        Object.keys(plan).forEach(function (iso) {
+          ["breakfast", "lunch", "dinner", "snack1", "snack2"].forEach(function (slot) {
+            (plan[iso][slot] || []).forEach(function (item) {
+              if (item.mealId === meal.id || item.name === previous) {
+                item.name = next;
+                item.mealId = meal.id;
+              }
+            });
+          });
+        });
+        syncAll();
+        renderTray();
+        renderMonth();
+        renderWeek();
+        renderGroceries();
+      });
+      var del = document.createElement("button");
+      del.type = "button";
+      del.className = "tiny";
+      del.id = "meal-delete-" + meal.id;
+      del.textContent = "Delete";
+      del.addEventListener("click", function () {
+        var notes = mealPlacementNotes(meal);
+        if (notes.length) {
+          blockLibraryDelete(meal.name + " is on " + notes.join(", ") + " — remove it there first");
+          return;
+        }
+        library.meals = library.meals.filter(function (item) { return item.id !== meal.id; });
+        var note = document.getElementById("library-note");
+        note.hidden = true;
+        note.textContent = "";
+        renderMealLibrary();
+        renderTray();
+        renderGroceries();
+      });
+      var row = document.createElement("div");
+      row.className = "lib-row";
+      row.append(name, del);
+      block.appendChild(row);
+      if (state.toggles.profiles) {
+        var prof = document.createElement("label");
+        prof.className = "field";
+        var pcap = document.createElement("span");
+        pcap.textContent = "Default profile";
+        prof.appendChild(pcap);
+        prof.appendChild(profileSelect(meal.defaultProfile, function (id) {
+          meal.defaultProfile = id;
+        }));
+        block.appendChild(prof);
+      }
+      meal.ingredients.forEach(function (item, index) {
+        var ingBlock = document.createElement("div");
+        ingBlock.className = "ing-block";
+        var iname = document.createElement("input");
+        iname.type = "text";
+        iname.className = "ing-name";
+        iname.id = "ing-" + meal.id + "-" + index + "-name";
+        iname.value = item.name;
+        iname.setAttribute("aria-label", "Ingredient");
+        iname.addEventListener("input", function () { item.name = iname.value; renderGroceries(); });
+        var meta = document.createElement("div");
+        meta.className = "ing-meta";
+        var qty = document.createElement("input");
+        qty.type = "text";
+        qty.id = "ing-" + meal.id + "-" + index + "-qty";
+        qty.value = String(item.qty);
+        qty.setAttribute("aria-label", "Quantity");
+        qty.addEventListener("input", function () { item.qty = Number(qty.value) || 0; renderGroceries(); });
+        var unit = document.createElement("input");
+        unit.type = "text";
+        unit.id = "ing-" + meal.id + "-" + index + "-unit";
+        unit.value = item.unit;
+        unit.setAttribute("aria-label", "Unit");
+        unit.addEventListener("input", function () { item.unit = unit.value; renderGroceries(); });
+        var store = document.createElement("select");
+        store.id = "ing-" + meal.id + "-" + index + "-store";
+        store.setAttribute("aria-label", "Store");
+        var blank = document.createElement("option");
+        blank.value = "";
+        blank.textContent = "Unassigned";
+        store.appendChild(blank);
+        STORES.forEach(function (storeName) {
+          var opt = document.createElement("option");
+          opt.value = storeName;
+          opt.textContent = storeName;
+          store.appendChild(opt);
+        });
+        store.value = item.store && STORES.indexOf(item.store) >= 0 ? item.store : "";
+        store.addEventListener("change", function () {
+          item.store = store.value;
+          renderGroceries();
+        });
+        meta.append(qty, unit, store);
+        ingBlock.append(iname, meta);
+        block.appendChild(ingBlock);
+      });
+      var addIng = document.createElement("button");
+      addIng.type = "button";
+      addIng.className = "tiny";
+      addIng.id = "ing-add-" + meal.id;
+      addIng.textContent = "Add ingredient";
+      addIng.addEventListener("click", function () {
+        meal.ingredients.push(ing("new item", 1, "", ""));
+        renderMealLibrary();
+        renderGroceries();
+      });
+      block.appendChild(addIng);
+      root.appendChild(block);
+    });
+    var add = document.createElement("button");
+    add.type = "button";
+    add.className = "add-btn";
+    add.id = "meal-add";
+    add.textContent = "Add meal";
+    add.addEventListener("click", function () {
+      library.meals.push({ id: nextId("m"), name: "New meal", ingredients: [], defaultProfile: null });
+      renderMealLibrary();
+      renderTray();
+    });
+    root.appendChild(add);
+  }
+
+  function renderChoreLibrary() {
+    var root = document.getElementById("chore-library");
+    root.replaceChildren();
+    library.chores.forEach(function (chore) {
+      var row = document.createElement("div");
+      row.className = "lib-row";
+      var name = document.createElement("input");
+      name.type = "text";
+      name.id = "chore-name-" + chore.id;
+      name.value = chore.name;
+      name.addEventListener("change", function () {
+        var previous = chore.name;
+        var next = name.value.replace(/^\s+|\s+$/g, "") || previous;
+        chore.name = next;
+        name.value = next;
+        Object.keys(plan).forEach(function (iso) {
+          (plan[iso].chores || []).forEach(function (item) {
+            if (item.name === previous) item.name = next;
+          });
+        });
+        renderTray();
+        renderMonth();
+        renderWeek();
+        syncAll();
+      });
+      var del = document.createElement("button");
+      del.type = "button";
+      del.className = "tiny";
+      del.id = "chore-delete-" + chore.id;
+      del.textContent = "Delete";
+      del.addEventListener("click", function () {
+        var notes = chorePlacementNotes(chore);
+        if (notes.length) {
+          blockLibraryDelete(chore.name + " is on " + notes.join(", ") + " — remove it there first");
+          return;
+        }
+        library.chores = library.chores.filter(function (item) { return item.id !== chore.id; });
+        var note = document.getElementById("library-note");
+        note.hidden = true;
+        note.textContent = "";
+        renderChoreLibrary();
+        renderTray();
+      });
+      row.append(name, del);
+      root.appendChild(row);
+    });
+    var add = document.createElement("button");
+    add.type = "button";
+    add.className = "add-btn";
+    add.id = "chore-add";
+    add.textContent = "Add chore";
+    add.addEventListener("click", function () {
+      library.chores.push({ id: nextId("ch"), name: "New chore", defaultProfile: null });
+      renderChoreLibrary();
+      renderTray();
+    });
+    root.appendChild(add);
+  }
+
+  function renderLibraries() {
+    renderMealLibrary();
+    renderChoreLibrary();
+  }
+
+  function renderGroceries() {
+    var root = document.getElementById("groceries");
+    if (!root || root.hidden) return;
+    var model = groceryModel(groceryStart());
+    document.getElementById("groceries-week").textContent = weekTitle(model.start);
+    var body = document.getElementById("groceries-body");
+    body.replaceChildren();
+    if (!model.groups.length) {
+      var none = document.createElement("p");
+      none.className = "none";
+      none.textContent = "No meals in this week.";
+      body.appendChild(none);
+      return;
+    }
+    model.groups.forEach(function (group) {
+      var head = document.createElement("button");
+      head.type = "button";
+      head.className = "ghead";
+      head.textContent = group.store;
+      var open = state.storeOpen[group.store] !== false;
+      head.setAttribute("aria-expanded", open ? "true" : "false");
+      head.addEventListener("click", function () {
+        state.storeOpen[group.store] = !open;
+        renderGroceries();
+      });
+      body.appendChild(head);
+      if (!open) return;
+      group.items.forEach(function (item) {
+        var row = document.createElement("div");
+        row.className = "grow";
+        row.dataset.store = group.store;
+        row.dataset.key = item.key;
+        if (state.toggles.checks) {
+          var box = document.createElement("input");
+          box.type = "checkbox";
+          box.className = "gtick";
+          box.checked = !!state.groceryDone[item.key];
+          box.setAttribute("aria-label", "Got " + item.name);
+          box.addEventListener("change", function () {
+            state.groceryDone[item.key] = box.checked;
+          });
+          row.appendChild(box);
+        }
+        var name = document.createElement("span");
+        name.className = "gname";
+        name.textContent = item.name + " — " + item.qtyText;
+        row.appendChild(name);
+        var move = document.createElement("select");
+        move.className = "gmove";
+        move.id = "store-" + item.key.replace(/[^a-z0-9]+/g, "-");
+        move.setAttribute("aria-label", "Store for " + item.name);
+        var STORE_SHORT = {
+          "Costco": "Costco",
+          "Real Canadian Superstore": "Superstore",
+          "T&T Supermarket": "T&T",
+          "Unassigned": "Unassigned"
+        };
+        STORES.concat(["Unassigned"]).forEach(function (storeName) {
+          var opt = document.createElement("option");
+          opt.value = storeName;
+          opt.textContent = STORE_SHORT[storeName] || storeName;
+          move.appendChild(opt);
+        });
+        move.value = item.store;
+        move.addEventListener("change", function () {
+          state.storeMap[item.key] = move.value;
+          state.storeOpen[move.value] = true;
+          renderGroceries();
+        });
+        row.appendChild(move);
+        body.appendChild(row);
+      });
+    });
+  }
+
+  function syncAll() {
+    var seen = {};
+    var dt = new Date(2026, 10, 29);
+    var end = new Date(2027, 0, 16);
+    for (; dt <= end; dt = addDays(dt, 1)) {
+      var iso = isoOf(dt);
+      seen[iso] = true;
+      syncDay(iso);
+    }
+    Object.keys(plan).forEach(function (iso) {
+      if (!seen[iso]) syncDay(iso);
+    });
+  }
+
+  buildLibrary();
   loadSeed();
+  normalizePlan();
+  syncAll();
+  renderSnackSettings();
+  renderOptions();
+  renderTimes();
+  renderProfiles();
+  renderLibraries();
   renderMonth();
   renderWeek();
   renderTray();
   renderHistory();
+  refreshUndo();
   setTrayPx(state.trayPx);
   setView("week");
   scrollWeekTo(TODAY);
   updateStripFromScroll();
   setView("month");
+  window.addEventListener("resize", function () {
+    setTrayPx(state.trayPx);
+  });
 })();
