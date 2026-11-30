@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Plate &amp; Broom">
-  <title>Plate &amp; Broom — touch test</title>
+  <title>Plate &amp; Broom</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="manifest" href="manifest.webmanifest">
@@ -19,15 +19,26 @@
   <div class="app" id="app">
     <header class="hd">
       <div class="r1">
-        <h1 id="title" class="serif">December <small>2026</small></h1>
-        <p class="practice">Fake plan · not saved</p>
+        <div class="titles">
+          <h1 id="title" class="serif">December <small>2026</small></h1>
+          <p class="practice">Fake plan · not saved</p>
+        </div>
+        <button type="button" id="undo-btn" class="icon-btn" aria-label="Undo" disabled>
+          <svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 14 4 9l5-5"/>
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+          </svg>
+        </button>
       </div>
       <div class="r2">
         <div class="seg" role="group" aria-label="Plan view">
           <button type="button" id="view-month" class="on" aria-pressed="true">Month</button>
           <button type="button" id="view-week" aria-pressed="false">Week</button>
         </div>
-        <button type="button" id="settings-open" class="gear" aria-label="Settings"></button>
+        <div class="header-actions">
+          <button type="button" id="groceries-open" class="text-btn">Groceries</button>
+          <button type="button" id="settings-open" class="text-btn">Settings</button>
+        </div>
       </div>
     </header>
 
@@ -56,7 +67,8 @@
           <button type="button" id="tray-chores" aria-pressed="false">Chores</button>
         </div>
       </div>
-      <p class="hint" id="hint">Release on a day to place a meal, or hold 0.75 seconds to choose a slot.</p>
+      <p class="hint" id="hint">Drop on a day, or hold to pick a slot.</p>
+      <p id="refuse" class="refuse" hidden></p>
       <div class="cards" id="tray-cards" role="list"></div>
     </div>
 
@@ -71,27 +83,31 @@
           <button type="button" id="pop-close" class="xbtn" aria-label="Close" hidden></button>
         </div>
         <div id="pop-body"></div>
+        <p id="pop-more" class="pop-more" hidden>More below</p>
       </div>
-    </div>
-
-    <div class="toast" id="toast" role="status" aria-live="polite" hidden>
-      <div class="tx">
-        <b id="toast-title"></b>
-        <span id="toast-sub"></span>
-      </div>
-      <button type="button" id="toast-undo" class="undo">Undo</button>
     </div>
 
     <div class="ghost chip" id="ghost" hidden></div>
     <div id="hold-caption" hidden></div>
     <div class="hovercard" id="hovercard" hidden></div>
     <div id="live" class="sr" aria-live="polite"></div>
+    <div id="groceries" class="settings" hidden>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="groceries-title">
+        <div class="ph">
+          <h2 id="groceries-title" class="serif">Groceries</h2>
+          <button type="button" id="groceries-close" class="xbtn" aria-label="Close"></button>
+        </div>
+        <p id="groceries-week" class="sub"></p>
+        <div id="groceries-body"></div>
+      </div>
+    </div>
     <div id="settings" class="settings" hidden>
       <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div class="ph">
           <h2 id="settings-title" class="serif">Settings</h2>
           <button type="button" id="settings-close" class="xbtn" aria-label="Close"></button>
         </div>
+        <p id="version-label" class="version">v0.9 (fake data)</p>
         <p class="up">Recent actions</p>
         <div class="settings-actions">
           <button type="button" id="settings-undo">Undo</button>
@@ -99,9 +115,22 @@
         </div>
         <ol id="history"></ol>
         <p id="history-empty" class="none">Nothing to undo yet.</p>
+        <p class="up">Options</p>
+        <div id="option-settings"></div>
+        <div id="time-settings"></div>
+        <div id="profile-settings"></div>
+        <p class="up">Snack slots</p>
+        <p class="sub">A fourth meal stays off until you turn a snack on. You can add two.</p>
+        <div id="snack-settings"></div>
+        <p class="up">Meals</p>
+        <p id="library-note" class="note" hidden></p>
+        <div id="meal-library"></div>
+        <p class="up">Chores</p>
+        <div id="chore-library"></div>
       </div>
     </div>
   </div>
+  <script src="calendar.js"></script>
   <script src="app.js"></script>
   <noscript><p class="noscript">This touch test needs JavaScript in this page. Nothing is loaded from the network.</p></noscript>
 </body>
