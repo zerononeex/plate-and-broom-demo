@@ -65,7 +65,7 @@
       { id: "snack1", enabled: false, name: "Snack", after: "after-breakfast" },
       { id: "snack2", enabled: false, name: "Snack 2", after: "after-lunch" }
     ],
-    toggles: { multi: false, repeat: false, profiles: false, checks: false, times: false },
+    toggles: { multi: false, repeat: false, profiles: false, checks: false, times: false, followWeek: true },
     slotTimes: { breakfast: "08:00", lunch: "12:00", dinner: "18:00", snack1: "10:00", snack2: "15:00" },
     profiles: [
       { id: "alex", name: "Alex" },
@@ -92,7 +92,17 @@
     resizing: false,
     originTray: 220,
     trayLock: false,
-    pressSlot: null
+    pressSlot: null,
+    panel: "plan",
+    shownWeek: null,
+    groceryCursor: null,
+    azSort: false,
+    screen: "home",
+    detailId: null,
+    rangeStart: "2026-11-29",
+    rangeEnd: "2027-01-16",
+    purchase: {},
+    groceryEdit: {}
   };
 
   var app = document.getElementById("app");
@@ -120,7 +130,11 @@
     library: library,
     repeatDates: repeatDates,
     mergeGrocery: mergeGrocery,
-    groceryModel: groceryModel
+    groceryModel: groceryModel,
+    purchaseLines: purchaseLines,
+    linkCheck: linkCheck,
+    showScreen: showScreen,
+    sundayOf: sundayOf
   };
   var hovercard = document.getElementById("hovercard");
   var viewMonthBtn = document.getElementById("view-month");
@@ -225,11 +239,31 @@
       ["m-chicken", "Sheet-pan chicken", [ing("chicken", 500, "g", "Costco"), ing("potato", 2, "", "Real Canadian Superstore")]],
       ["m-oat2", "Oatmeal & fruit", [ing("oats", 60, "g", "Costco"), ing("apple", 1, "", "T&T Supermarket")]]
     ];
+    var descriptions = {
+      "m-rice": "Rice fried with egg, for a quick dinner.",
+      "m-congee": "Rice porridge with a little ginger.",
+      "m-lentil": "A pot of lentils and onion."
+    };
     library.meals = meals.map(function (row, index) {
-      return { id: row[0], name: row[1], ingredients: row[2], defaultProfile: null, tray: index < 10 };
+      return {
+        id: row[0],
+        name: row[1],
+        ingredients: row[2],
+        defaultProfile: null,
+        tray: index < 10,
+        description: descriptions[row[0]] || "",
+        link: "",
+        favorite: false
+      };
     });
     library.chores = CHORE_NAMES.concat(["Clean bathrooms", "Recycling out", "Change sheets"]).map(function (name, i) {
-      return { id: "ch-" + i, name: name, defaultProfile: null };
+      return {
+        id: "ch-" + i,
+        name: name,
+        defaultProfile: null,
+        description: i === 0 ? "Wash, dry, and fold the household laundry." : "",
+        favorite: false
+      };
     });
   }
 
@@ -424,7 +458,69 @@
     return rounded.toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1");
   }
 
-  function mergeGrocery(rows) {
+  var PLURAL = { onion: "onions", egg: "eggs", apple: "apples", pepper: "peppers", potato: "potatoes", knob: "knobs" };
+  var PURCHASE_SEED = [
+    ["rice", "bag (1 kg)", { g: 1000 }, 4.99, 5.49, 12.99],
+    ["egg", "egg", { "": 1 }, 0.45, 0.50, 0.35],
+    ["ginger", "knob", { g: 50 }, null, 0.99, null],
+    ["pasta", "box (500 g)", { g: 500 }, 2.49, 2.79, 3.99],
+    ["cheese", "block (200 g)", { g: 200 }, 4.49, 4.99, 6.99],
+    ["barley", "bag (500 g)", { g: 500 }, 3.49, 3.99, 5.99],
+    ["mushroom", "pack (200 g)", { g: 200 }, 2.99, 3.29, null],
+    ["oats", "bag (1 kg)", { g: 1000 }, 4.49, 4.99, 7.99],
+    ["apple", "apple", { "": 1 }, 0.79, 0.89, null],
+    ["flour", "bag (1 kg)", { g: 1000 }, 3.49, 3.99, 6.99],
+    ["lentils", "bag (500 g)", { g: 500 }, 2.99, 3.29, 5.49],
+    ["onion", "onion", { g: 150, "": 1 }, 0.99, 0.89, null],
+    ["tortilla", "pack (10)", { "": 10 }, 3.99, 4.49, 6.99],
+    ["pepper", "pepper", { "": 1 }, 1.49, 1.29, null],
+    ["salmon", "pack (500 g)", { g: 500 }, 12.99, 13.99, 14.99],
+    ["turkey", "pack (500 g)", { g: 500 }, 8.99, 9.49, 10.99],
+    ["beef", "pack (500 g)", { g: 500 }, 9.99, 10.49, 11.99],
+    ["broccoli", "bunch", { g: 250 }, 2.49, 2.79, null],
+    ["chicken", "pack (500 g)", { g: 500 }, 8.49, 8.99, 9.99],
+    ["potato", "potato", { "": 1 }, 0.69, 0.79, null]
+  ];
+
+  function loadPurchase() {
+    state.purchase = {};
+    PURCHASE_SEED.forEach(function (row) {
+      var conv = {};
+      Object.keys(row[2]).forEach(function (key) { conv[key] = row[2][key]; });
+      state.purchase[row[0]] = {
+        unit: row[1],
+        conversions: conv,
+        estimates: {
+          "Real Canadian Superstore": row[3],
+          "T&T Supermarket": row[4],
+          "Costco": row[5]
+        }
+      };
+    });
+  }
+
+  function ensureRule(key) {
+    if (!state.purchase[key]) {
+      state.purchase[key] = {
+        unit: "",
+        conversions: {},
+        estimates: {
+          "Real Canadian Superstore": null,
+          "T&T Supermarket": null,
+          "Costco": null
+        }
+      };
+    }
+    return state.purchase[key];
+  }
+
+  function normUnit(unit) {
+    var text = String(unit == null ? "" : unit).replace(/^\s+|\s+$/g, "").toLowerCase();
+    if (text === "each") return "";
+    return text;
+  }
+
+  function groceryBuckets(rows) {
     var buckets = [];
     rows.forEach(function (row) {
       var clean = String(row.name || "").replace(/^\s+|\s+$/g, "");
@@ -437,7 +533,8 @@
         found = { key: key, name: clean, units: {}, order: [], store: row.store || "Unassigned" };
         buckets.push(found);
       }
-      var unit = row.unit == null ? "" : String(row.unit);
+      var rawUnit = row.unit == null ? "" : String(row.unit);
+      var unit = normUnit(rawUnit) === "" ? "" : rawUnit;
       if (!Object.prototype.hasOwnProperty.call(found.units, unit)) {
         found.units[unit] = 0;
         found.order.push(unit);
@@ -445,20 +542,200 @@
       found.units[unit] += Number(row.qty) || 0;
       if (row.store) found.store = row.store;
     });
-    return buckets.map(function (bucket) {
-      var text = bucket.order.map(function (unit) {
-        var qty = formatQty(bucket.units[unit]);
-        return unit ? qty + " " + unit : qty;
-      }).join(" + ");
-      return { name: bucket.name, key: bucket.key, qtyText: text, store: bucket.store };
+    return buckets;
+  }
+
+  function recipeText(bucket) {
+    return bucket.order.map(function (unit) {
+      var qty = formatQty(bucket.units[unit]);
+      return unit ? qty + " " + unit : qty;
+    }).join(" + ");
+  }
+
+  function pluralHead(head) {
+    if (PLURAL[head]) return PLURAL[head];
+    if (head.length <= 2 || /s$/.test(head)) return head;
+    if (/(?:x|ch|sh)$/.test(head)) return head + "es";
+    return head + "s";
+  }
+
+  function purchaseLabel(qty, unit) {
+    var name = unit || "";
+    if (Number(qty) !== 1 && name) {
+      var cut = name.indexOf(" (");
+      var head = cut >= 0 ? name.slice(0, cut) : name;
+      var tail = cut >= 0 ? name.slice(cut) : "";
+      name = pluralHead(head) + tail;
+    }
+    var q = formatQty(qty);
+    return name ? q + " " + name : q;
+  }
+
+  function conversionAmount(rule, unit) {
+    if (!rule || !rule.conversions) return null;
+    var key = normUnit(unit);
+    if (!Object.prototype.hasOwnProperty.call(rule.conversions, key)) return null;
+    var amount = Number(rule.conversions[key]);
+    if (!amount || amount <= 0) return null;
+    return amount;
+  }
+
+  function ruleHasConversion(rule) {
+    if (!rule || !rule.conversions) return false;
+    var keys = Object.keys(rule.conversions);
+    for (var i = 0; i < keys.length; i++) {
+      if (Number(rule.conversions[keys[i]]) > 0) return true;
+    }
+    return false;
+  }
+
+  function purchaseBucket(bucket) {
+    var text = recipeText(bucket);
+    var rule = state.purchase[bucket.key];
+    var base = {
+      name: bucket.name,
+      key: bucket.key,
+      store: bucket.store,
+      recipeText: text,
+      cue: "",
+      purchaseQty: null,
+      purchaseUnit: rule && rule.unit ? rule.unit : ""
+    };
+    if (!rule || !ruleHasConversion(rule)) {
+      if (bucket.order.length === 1) {
+        var only = bucket.order[0];
+        var raw = bucket.units[only];
+        var qty = raw > 0 ? Math.max(1, Math.ceil(raw / 1)) : 0;
+        base.purchaseQty = qty;
+        base.purchaseUnit = only || "each";
+        base.qtyText = purchaseLabel(qty, only);
+        return base;
+      }
+      base.qtyText = text;
+      base.cue = "Set a purchase unit";
+      return base;
+    }
+    var purchaseQty = 0;
+    var missing = [];
+    bucket.order.forEach(function (unit) {
+      var raw = bucket.units[unit];
+      if (!(raw > 0)) return;
+      var amount = conversionAmount(rule, unit);
+      if (amount == null) {
+        missing.push(unit ? formatQty(raw) + " " + unit : formatQty(raw));
+        return;
+      }
+      purchaseQty += Math.max(1, Math.ceil(raw / amount));
+    });
+    if (missing.length && purchaseQty === 0) {
+      base.qtyText = text;
+      base.cue = "Set a purchase unit";
+      return base;
+    }
+    base.purchaseQty = purchaseQty;
+    base.purchaseUnit = rule.unit;
+    base.qtyText = purchaseLabel(purchaseQty, rule.unit);
+    if (missing.length) base.cue = "Set a purchase unit";
+    return base;
+  }
+
+  function mergeGrocery(rows) {
+    return groceryBuckets(rows).map(function (bucket) {
+      return { name: bucket.name, key: bucket.key, qtyText: recipeText(bucket), store: bucket.store };
     });
   }
 
-  function groceryStart() {
-    var anchor = TODAY;
-    if (state.view === "week") anchor = firstFullyVisible();
-    var date = parseISO(anchor);
+  function purchaseLines(rows) {
+    return groceryBuckets(rows).map(purchaseBucket);
+  }
+
+  function estimateValue(key, store) {
+    var rule = state.purchase[key];
+    if (!rule || !rule.estimates || !Object.prototype.hasOwnProperty.call(rule.estimates, store)) return null;
+    var value = rule.estimates[store];
+    if (value == null || value === "") return null;
+    var number = Number(value);
+    if (isNaN(number)) return null;
+    return number;
+  }
+
+  function lineCost(line) {
+    if (line.purchaseQty == null) return null;
+    var estimate = estimateValue(line.key, line.store);
+    if (estimate == null) return null;
+    return Math.round(estimate * 100) * line.purchaseQty / 100;
+  }
+
+  function money(n) {
+    return "$" + Number(n).toFixed(2);
+  }
+
+  function linkCheck(value) {
+    var text = String(value == null ? "" : value).replace(/^\s+|\s+$/g, "");
+    if (!text) return { empty: true, ok: false, href: "" };
+    if (!/^https?:\/\//i.test(text)) return { empty: false, ok: false, href: "" };
+    if (/\s/.test(text)) return { empty: false, ok: false, href: "" };
+    var parsed;
+    try { parsed = new URL(text); } catch (err) { return { empty: false, ok: false, href: "" }; }
+    var protocol = String(parsed.protocol || "").toLowerCase();
+    if (protocol !== "http:" && protocol !== "https:") return { empty: false, ok: false, href: "" };
+    if (!parsed.host) return { empty: false, ok: false, href: "" };
+    return { empty: false, ok: true, href: text };
+  }
+
+  function sundayOf(iso) {
+    var date = parseISO(iso);
     return isoOf(addDays(date, -date.getDay()));
+  }
+
+  function weekListUsable() {
+    var plan = document.getElementById("plan");
+    return !weekView.hidden && plan && !plan.hidden && weekList.clientHeight > 40;
+  }
+
+  function calendarWeekSunday() {
+    if (state.view === "week" && weekListUsable()) return sundayOf(firstFullyVisible());
+    if (state.shownWeek) return state.shownWeek;
+    return sundayOf(TODAY);
+  }
+
+  function groceryWeekSunday() {
+    if (state.toggles.followWeek) return calendarWeekSunday();
+    if (!state.groceryCursor) state.groceryCursor = calendarWeekSunday();
+    return state.groceryCursor;
+  }
+
+  function groceryStart() {
+    return groceryWeekSunday();
+  }
+
+  function ensureRange(iso) {
+    var start = parseISO(state.rangeStart);
+    var end = parseISO(state.rangeEnd);
+    var day = parseISO(iso);
+    var changed = false;
+    while (day < start) { start = addDays(start, -7); changed = true; }
+    while (day > end) { end = addDays(end, 7); changed = true; }
+    if (!changed) return;
+    state.rangeStart = isoOf(start);
+    state.rangeEnd = isoOf(end);
+    renderWeek();
+    syncAll();
+  }
+
+  function stepGrocery(dir) {
+    var next = isoOf(addDays(parseISO(groceryWeekSunday()), dir * 7));
+    if (state.toggles.followWeek) {
+      state.shownWeek = next;
+      ensureRange(next);
+      if (state.view === "week") {
+        scrollWeekTo(next);
+        updateStripFromScroll();
+      }
+    } else {
+      state.groceryCursor = next;
+    }
+    renderGroceries();
   }
 
   function groceryModel(startISO) {
@@ -495,7 +772,7 @@
         });
       });
     }
-    var lines = mergeGrocery(rows);
+    var lines = purchaseLines(rows);
     var groups = [];
     STORES.concat(["Unassigned"]).forEach(function (store) {
       var items = lines.filter(function (line) { return line.store === store; });
@@ -665,8 +942,8 @@
   function renderWeek() {
     var scroll = weekList.scrollTop;
     weekList.replaceChildren();
-    var start = new Date(2026, 10, 29);
-    var end = new Date(2027, 0, 16);
+    var start = parseISO(state.rangeStart);
+    var end = parseISO(state.rangeEnd);
     var prevMonth = -1;
     for (var dt = start; dt <= end; dt = addDays(dt, 1)) {
       if (dt.getMonth() !== prevMonth) {
@@ -838,27 +1115,79 @@
     if (weekView.hidden) return;
     var iso = firstFullyVisible();
     state.weekAnchor = iso;
+    state.shownWeek = sundayOf(iso);
     renderStrip(iso);
     titleEl.textContent = weekRange(iso);
+    if (state.toggles.followWeek && !document.getElementById("groceries").hidden) renderGroceries();
+  }
+
+  function sortGroup(list) {
+    if (!state.azSort) return list;
+    return list.slice().sort(function (a, b) {
+      return String(a.name).localeCompare(String(b.name), "en", { sensitivity: "base" });
+    });
+  }
+
+  function trayItems() {
+    var list = state.tray === "meal"
+      ? library.meals.filter(function (meal) { return meal.tray !== false || meal.favorite; })
+      : library.chores.slice();
+    var fav = [];
+    var rest = [];
+    list.forEach(function (item) { (item.favorite ? fav : rest).push(item); });
+    return sortGroup(fav).concat(sortGroup(rest));
+  }
+
+  function starButton(item) {
+    var star = document.createElement("button");
+    star.type = "button";
+    star.className = "star" + (item.favorite ? " on" : "");
+    star.textContent = item.favorite ? "★" : "☆";
+    star.setAttribute("aria-label", item.favorite ? "Remove from favourites" : "Add to favourites");
+    star.setAttribute("aria-pressed", item.favorite ? "true" : "false");
+    star.addEventListener("pointerdown", function (e) {
+      e.stopPropagation();
+    });
+    star.addEventListener("pointerup", function (e) {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      item.favorite = !item.favorite;
+      renderTray();
+      if (state.screen === "meals") renderMealLibrary();
+      if (state.screen === "chores") renderChoreLibrary();
+    });
+    return star;
+  }
+
+  function cueTray() {
+    var above = trayCards.scrollTop > 2;
+    var below = trayCards.scrollTop + trayCards.clientHeight < trayCards.scrollHeight - 2;
+    document.getElementById("tray-fade-top").hidden = !above;
+    document.getElementById("tray-fade-bottom").hidden = !below;
+    document.getElementById("tray-more-above").hidden = !above;
+    document.getElementById("tray-more-below").hidden = !below;
   }
 
   function renderTray() {
     trayCards.replaceChildren();
-    var names = state.tray === "meal"
-      ? library.meals.filter(function (meal) { return meal.tray !== false; }).map(function (meal) { return meal.name; })
-      : library.chores.map(function (chore) { return chore.name; });
     var kind = state.tray === "meal" ? "meal" : "chore";
-    names.forEach(function (name) {
+    trayItems().forEach(function (item) {
       var chip = document.createElement("div");
       chip.className = "chip " + kind;
       chip.dataset.kind = kind;
-      chip.dataset.name = name;
+      chip.dataset.name = item.name;
+      chip.dataset.id = item.id;
       chip.setAttribute("role", "listitem");
       chip.appendChild(svgHost(kind === "meal" ? ICON.grip : ICON.broom));
+      var copy = document.createElement("div");
+      copy.className = "chip-copy";
       var nm = document.createElement("span");
       nm.className = "nm";
-      nm.textContent = name;
-      chip.appendChild(nm);
+      nm.textContent = item.name;
+      copy.appendChild(nm);
+      chip.appendChild(copy);
+      chip.appendChild(starButton(item));
       trayCards.appendChild(chip);
     });
     if (state.didPlace) hint.hidden = true;
@@ -871,7 +1200,7 @@
         var sel = document.createElement("span");
         sel.className = "sel";
         sel.textContent = "Selected";
-        chip.appendChild(sel);
+        chip.querySelector(".chip-copy").appendChild(sel);
       }
       if (!on) {
         var old = chip.querySelector(".sel");
@@ -882,16 +1211,95 @@
     trayChoresBtn.classList.toggle("on", kind === "chore");
     trayMealsBtn.setAttribute("aria-pressed", kind === "meal" ? "true" : "false");
     trayChoresBtn.setAttribute("aria-pressed", kind === "chore" ? "true" : "false");
+    var az = document.getElementById("tray-az");
+    az.setAttribute("aria-pressed", state.azSort ? "true" : "false");
+    az.classList.toggle("on", !!state.azSort);
+    cueTray();
   }
 
-  function setView(view) {
+  function paintTabs() {
+    var current = state.panel === "groceries" || state.panel === "settings"
+      ? state.panel
+      : state.view;
+    [
+      ["view-month", "month"],
+      ["view-week", "week"],
+      ["groceries-open", "groceries"],
+      ["settings-open", "settings"]
+    ].forEach(function (pair) {
+      var button = document.getElementById(pair[0]);
+      var on = current === pair[1];
+      button.classList.toggle("on", on);
+      if (on) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+  }
+
+  function rememberWeek() {
+    if (state.view === "week" && weekListUsable()) {
+      state.shownWeek = sundayOf(firstFullyVisible());
+    }
+  }
+
+  function cancelForTab() {
+    endGesture();
+    clearSelection();
+    if (state.popupMode) {
+      state.pending = null;
+      closePopup();
+    }
+  }
+
+  function focusHeading(id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.focus();
+  }
+
+  function focusHeadingSoon(id) {
+    setTimeout(function () { focusHeading(id); }, 0);
+  }
+
+  function showGroceries() {
+    cancelForTab();
+    if (state.panel === "settings") showScreen("home");
+    rememberWeek();
+    state.panel = "groceries";
+    document.getElementById("plan").hidden = true;
+    document.getElementById("settings").hidden = true;
+    document.getElementById("groceries").hidden = false;
+    paintTabs();
+    renderGroceries();
+    focusHeadingSoon("groceries-title");
+  }
+
+  function showSettings() {
+    if (state.panel === "settings") return;
+    cancelForTab();
+    rememberWeek();
+    state.panel = "settings";
+    document.getElementById("plan").hidden = true;
+    document.getElementById("groceries").hidden = true;
+    document.getElementById("settings").hidden = false;
+    paintTabs();
+    renderHistory();
+    focusHeadingSoon("settings-title");
+  }
+
+  function setView(view, silent) {
+    if (state.view === "week" && view !== "week" && weekListUsable()) {
+      state.shownWeek = sundayOf(firstFullyVisible());
+    }
+    cancelForTab();
+    if (state.panel === "settings") showScreen("home");
+    state.panel = "plan";
     state.view = view;
+    document.getElementById("plan").hidden = false;
+    document.getElementById("groceries").hidden = true;
+    document.getElementById("settings").hidden = true;
     monthView.hidden = view !== "month";
     weekView.hidden = view !== "week";
-    viewMonthBtn.classList.toggle("on", view === "month");
-    viewWeekBtn.classList.toggle("on", view === "week");
-    viewMonthBtn.setAttribute("aria-pressed", view === "month" ? "true" : "false");
-    viewWeekBtn.setAttribute("aria-pressed", view === "week" ? "true" : "false");
+    paintTabs();
     if (view === "month") {
       titleEl.replaceChildren();
       titleEl.appendChild(document.createTextNode("December "));
@@ -901,10 +1309,12 @@
       fitMonthGrid();
     } else {
       titleEl.textContent = "Week";
+      if (state.shownWeek && sundayOf(firstFullyVisible()) !== state.shownWeek) scrollWeekTo(state.shownWeek);
       updateStripFromScroll();
     }
     if (state.popupMode === "view") closePopup();
     hideHover();
+    if (!silent) focusHeadingSoon("title");
   }
 
   function setTray(kind) {
@@ -1929,6 +2339,7 @@
   window.addEventListener("pointerup", onPointerUp);
   window.addEventListener("pointercancel", onPointerCancel);
   app.addEventListener("keydown", onKeyDown);
+  trayCards.addEventListener("scroll", cueTray, { passive: true });
   weekList.addEventListener("scroll", function () {
     if (state.dragging) {
       weekList.scrollTop = state.listScroll;
@@ -1958,8 +2369,6 @@
       closePopup();
     }
   });
-  document.getElementById("settings-close").innerHTML = ICON.close;
-  document.getElementById("groceries-close").innerHTML = ICON.close;
   function onPress(id, fn) {
     document.getElementById(id).addEventListener("pointerup", function (e) {
       if (e.button !== 0) return;
@@ -1971,27 +2380,24 @@
     if (undoBtn.disabled) return;
     applyUndo();
   });
-  onPress("settings-open", function () {
-    document.getElementById("groceries").hidden = true;
-    document.getElementById("settings").hidden = false;
-    renderSnackSettings();
-    renderOptions();
-    renderTimes();
-    renderProfiles();
-    renderLibraries();
-    renderHistory();
+  onPress("settings-open", showSettings);
+  onPress("settings-back", function () {
+    if (state.screen === "meal") showScreen("meals");
+    else if (state.screen === "chore") showScreen("chores");
+    else if (state.screen === "units") showScreen("general");
+    else showScreen("home");
   });
-  onPress("settings-close", function () {
-    document.getElementById("settings").hidden = true;
+  onPress("settings-go-meals", function () { showScreen("meals"); });
+  onPress("settings-go-chores", function () { showScreen("chores"); });
+  onPress("settings-go-general", function () { showScreen("general"); });
+  onPress("open-units", function () { showScreen("units"); });
+  onPress("groc-prev", function () { stepGrocery(-1); });
+  onPress("groc-next", function () { stepGrocery(1); });
+  onPress("tray-az", function () {
+    state.azSort = !state.azSort;
+    renderTray();
   });
-  onPress("groceries-open", function () {
-    document.getElementById("settings").hidden = true;
-    document.getElementById("groceries").hidden = false;
-    renderGroceries();
-  });
-  onPress("groceries-close", function () {
-    document.getElementById("groceries").hidden = true;
-  });
+  onPress("groceries-open", showGroceries);
   onPress("settings-undo", applyUndo);
   onPress("settings-redo", applyRedo);
   popBody.addEventListener("click", function (e) {
@@ -2017,8 +2423,10 @@
   function trayMax() {
     var appH = app.clientHeight || window.innerHeight;
     var head = document.querySelector(".hd").offsetHeight;
-    var calMin = Math.round(appH * 0.4);
-    return Math.max(TRAY_MIN, appH - head - 44 - calMin);
+    var bar = document.querySelector(".tabbar");
+    var barH = bar ? bar.offsetHeight : 0;
+    var calMin = Math.round((appH - barH) * 0.4);
+    return Math.max(TRAY_MIN, appH - barH - head - 44 - calMin);
   }
 
   function setTrayPx(px) {
@@ -2031,6 +2439,7 @@
     handle.setAttribute("aria-valuemax", String(max));
     handle.setAttribute("aria-valuenow", String(state.trayPx));
     fitMonthGrid();
+    cueTray();
   }
 
   function rectOf(el) {
@@ -2259,7 +2668,8 @@
       ["repeat", "Repeating chores"],
       ["profiles", "Profiles and assignment"],
       ["checks", "Checklists"],
-      ["times", "Set meal times"]
+      ["times", "Set meal times"],
+      ["followWeek", "Grocery week follows calendar"]
     ].forEach(function (row) {
       var label = document.createElement("label");
       label.className = "toggle";
@@ -2269,6 +2679,9 @@
       input.checked = !!state.toggles[row[0]];
       input.addEventListener("change", function () {
         state.toggles[row[0]] = input.checked;
+        if (row[0] === "followWeek" && !input.checked && !state.groceryCursor) {
+          state.groceryCursor = calendarWeekSunday();
+        }
         syncAll();
         renderMonth();
         renderWeek();
@@ -2352,222 +2765,507 @@
     root.appendChild(add);
   }
 
+  function showScreen(name, detailId) {
+    state.swallowClick = true;
+    state.screen = name;
+    if (detailId) state.detailId = detailId;
+    else if (name !== "meal" && name !== "chore") state.detailId = null;
+    var home = document.getElementById("settings-home");
+    var general = document.getElementById("settings-general");
+    var panel = document.getElementById("settings-panel");
+    var back = document.getElementById("settings-back");
+    var title = document.getElementById("settings-title");
+    home.hidden = name !== "home";
+    general.hidden = name !== "general";
+    panel.hidden = name === "home" || name === "general";
+    back.hidden = name === "home";
+    var titles = {
+      home: "Settings",
+      meals: "Meals",
+      chores: "Chores",
+      general: "General",
+      meal: "Meal",
+      chore: "Chore",
+      units: "Units and estimates"
+    };
+    title.textContent = titles[name] || "Settings";
+    if (name === "meals" || name === "meal") renderMealLibrary();
+    if (name === "chores" || name === "chore") renderChoreLibrary();
+    if (name === "units") renderUnits();
+    if (name !== "meal" && name !== "chore") {
+      var note = document.getElementById("library-note");
+      note.hidden = true;
+      note.textContent = "";
+    }
+  }
+
+  function paintLink(meal) {
+    var check = linkCheck(meal.link);
+    var err = document.getElementById("meal-link-error");
+    var box = document.getElementById("meal-link-preview");
+    if (!err || !box) return;
+    err.hidden = check.empty || check.ok;
+    box.replaceChildren();
+    if (!check.ok) return;
+    var link = document.createElement("a");
+    link.href = check.href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = check.href;
+    box.appendChild(link);
+  }
+
+  function textField(label, id, value, onInput) {
+    var field = document.createElement("label");
+    field.className = "field";
+    var cap = document.createElement("span");
+    cap.textContent = label;
+    var input = document.createElement("input");
+    input.type = "text";
+    input.id = id;
+    input.value = value == null ? "" : String(value);
+    input.setAttribute("autocomplete", "off");
+    input.addEventListener("input", function () { onInput(input.value); });
+    field.append(cap, input);
+    return field;
+  }
+
   function renderMealLibrary() {
-    var root = document.getElementById("meal-library");
+    var root = document.getElementById("settings-panel-body");
+    if (!root) return;
     root.replaceChildren();
-    library.meals.forEach(function (meal) {
-      var block = document.createElement("div");
-      block.className = "lib-block";
-      var name = document.createElement("textarea");
-      name.className = "meal-name";
-      name.rows = 2;
-      name.id = "meal-name-" + meal.id;
-      name.value = meal.name;
-      name.addEventListener("change", function () {
-        var previous = meal.name;
-        var next = name.value.replace(/^\s+|\s+$/g, "") || previous;
-        meal.name = next;
-        name.value = next;
-        Object.keys(plan).forEach(function (iso) {
-          ["breakfast", "lunch", "dinner", "snack1", "snack2"].forEach(function (slot) {
-            (plan[iso][slot] || []).forEach(function (item) {
-              if (item.mealId === meal.id || item.name === previous) {
-                item.name = next;
-                item.mealId = meal.id;
-              }
-            });
+    if (state.screen === "meals") {
+      library.meals.forEach(function (meal) {
+        var row = document.createElement("div");
+        row.className = "lib-row";
+        row.appendChild(starButton(meal));
+        var open = document.createElement("button");
+        open.type = "button";
+        open.className = "name-btn";
+        open.id = "meal-open-" + meal.id;
+        open.textContent = meal.name;
+        open.addEventListener("click", function () { showScreen("meal", meal.id); });
+        row.appendChild(open);
+        root.appendChild(row);
+      });
+      var add = document.createElement("button");
+      add.type = "button";
+      add.className = "add-btn";
+      add.id = "meal-add";
+      add.textContent = "Add meal";
+      add.addEventListener("click", function () {
+        var meal = {
+          id: nextId("m"),
+          name: "New meal",
+          ingredients: [],
+          defaultProfile: null,
+          description: "",
+          link: "",
+          favorite: false,
+          tray: true
+        };
+        library.meals.push(meal);
+        renderTray();
+        showScreen("meal", meal.id);
+      });
+      root.appendChild(add);
+      return;
+    }
+    var meal = null;
+    for (var i = 0; i < library.meals.length; i++) {
+      if (library.meals[i].id === state.detailId) meal = library.meals[i];
+    }
+    if (!meal) return;
+    var name = document.createElement("textarea");
+    name.className = "meal-name";
+    name.rows = 2;
+    name.id = "meal-name-" + meal.id;
+    name.value = meal.name;
+    name.setAttribute("aria-label", "Name");
+    name.addEventListener("change", function () {
+      var previous = meal.name;
+      var next = name.value.replace(/^\s+|\s+$/g, "") || previous;
+      meal.name = next;
+      name.value = next;
+      Object.keys(plan).forEach(function (iso) {
+        ["breakfast", "lunch", "dinner", "snack1", "snack2"].forEach(function (slot) {
+          (plan[iso][slot] || []).forEach(function (item) {
+            if (item.mealId === meal.id || item.name === previous) {
+              item.name = next;
+              item.mealId = meal.id;
+            }
           });
         });
-        syncAll();
-        renderTray();
-        renderMonth();
-        renderWeek();
-        renderGroceries();
       });
-      var del = document.createElement("button");
-      del.type = "button";
-      del.className = "tiny";
-      del.id = "meal-delete-" + meal.id;
-      del.textContent = "Delete";
-      del.addEventListener("click", function () {
-        var notes = mealPlacementNotes(meal);
-        if (notes.length) {
-          blockLibraryDelete(meal.name + " is on " + notes.join(", ") + " — remove it there first");
-          return;
-        }
-        library.meals = library.meals.filter(function (item) { return item.id !== meal.id; });
-        var note = document.getElementById("library-note");
-        note.hidden = true;
-        note.textContent = "";
-        renderMealLibrary();
-        renderTray();
-        renderGroceries();
-      });
-      var row = document.createElement("div");
-      row.className = "lib-row";
-      row.append(name, del);
-      block.appendChild(row);
-      if (state.toggles.profiles) {
-        var prof = document.createElement("label");
-        prof.className = "field";
-        var pcap = document.createElement("span");
-        pcap.textContent = "Default profile";
-        prof.appendChild(pcap);
-        prof.appendChild(profileSelect(meal.defaultProfile, function (id) {
-          meal.defaultProfile = id;
-        }));
-        block.appendChild(prof);
-      }
-      meal.ingredients.forEach(function (item, index) {
-        var ingBlock = document.createElement("div");
-        ingBlock.className = "ing-block";
-        var iname = document.createElement("input");
-        iname.type = "text";
-        iname.className = "ing-name";
-        iname.id = "ing-" + meal.id + "-" + index + "-name";
-        iname.value = item.name;
-        iname.setAttribute("aria-label", "Ingredient");
-        iname.addEventListener("input", function () { item.name = iname.value; renderGroceries(); });
-        var meta = document.createElement("div");
-        meta.className = "ing-meta";
-        var qty = document.createElement("input");
-        qty.type = "text";
-        qty.id = "ing-" + meal.id + "-" + index + "-qty";
-        qty.value = String(item.qty);
-        qty.setAttribute("aria-label", "Quantity");
-        qty.addEventListener("input", function () { item.qty = Number(qty.value) || 0; renderGroceries(); });
-        var unit = document.createElement("input");
-        unit.type = "text";
-        unit.id = "ing-" + meal.id + "-" + index + "-unit";
-        unit.value = item.unit;
-        unit.setAttribute("aria-label", "Unit");
-        unit.addEventListener("input", function () { item.unit = unit.value; renderGroceries(); });
-        var store = document.createElement("select");
-        store.id = "ing-" + meal.id + "-" + index + "-store";
-        store.setAttribute("aria-label", "Store");
-        var blank = document.createElement("option");
-        blank.value = "";
-        blank.textContent = "Unassigned";
-        store.appendChild(blank);
-        STORES.forEach(function (storeName) {
-          var opt = document.createElement("option");
-          opt.value = storeName;
-          opt.textContent = storeName;
-          store.appendChild(opt);
-        });
-        store.value = item.store && STORES.indexOf(item.store) >= 0 ? item.store : "";
-        store.addEventListener("change", function () {
-          item.store = store.value;
-          renderGroceries();
-        });
-        meta.append(qty, unit, store);
-        ingBlock.append(iname, meta);
-        block.appendChild(ingBlock);
-      });
-      var addIng = document.createElement("button");
-      addIng.type = "button";
-      addIng.className = "tiny";
-      addIng.id = "ing-add-" + meal.id;
-      addIng.textContent = "Add ingredient";
-      addIng.addEventListener("click", function () {
-        meal.ingredients.push(ing("new item", 1, "", ""));
-        renderMealLibrary();
-        renderGroceries();
-      });
-      block.appendChild(addIng);
-      root.appendChild(block);
-    });
-    var add = document.createElement("button");
-    add.type = "button";
-    add.className = "add-btn";
-    add.id = "meal-add";
-    add.textContent = "Add meal";
-    add.addEventListener("click", function () {
-      library.meals.push({ id: nextId("m"), name: "New meal", ingredients: [], defaultProfile: null });
-      renderMealLibrary();
+      syncAll();
       renderTray();
+      renderMonth();
+      renderWeek();
+      renderGroceries();
     });
-    root.appendChild(add);
+    var nameField = document.createElement("label");
+    nameField.className = "field";
+    var nameCap = document.createElement("span");
+    nameCap.textContent = "Name";
+    nameField.append(nameCap, name);
+    root.appendChild(nameField);
+    var desc = document.createElement("textarea");
+    desc.className = "meal-name";
+    desc.rows = 2;
+    desc.id = "meal-desc-" + meal.id;
+    desc.value = meal.description || "";
+    desc.setAttribute("aria-label", "Description");
+    desc.addEventListener("input", function () { meal.description = desc.value; });
+    var descField = document.createElement("label");
+    descField.className = "field";
+    var descCap = document.createElement("span");
+    descCap.textContent = "Description";
+    descField.append(descCap, desc);
+    root.appendChild(descField);
+    var link = document.createElement("input");
+    link.type = "text";
+    link.id = "meal-link-" + meal.id;
+    link.value = meal.link || "";
+    link.setAttribute("aria-label", "Recipe or video link");
+    link.setAttribute("placeholder", "https://…");
+    link.setAttribute("autocomplete", "off");
+    link.addEventListener("input", function () {
+      meal.link = link.value;
+      paintLink(meal);
+    });
+    var linkField = document.createElement("label");
+    linkField.className = "field";
+    var linkCap = document.createElement("span");
+    linkCap.textContent = "Recipe or video link";
+    linkField.append(linkCap, link);
+    root.appendChild(linkField);
+    var err = document.createElement("p");
+    err.id = "meal-link-error";
+    err.className = "note";
+    err.textContent = "Link must start with http:// or https://";
+    root.appendChild(err);
+    var preview = document.createElement("p");
+    preview.id = "meal-link-preview";
+    preview.className = "link-preview";
+    root.appendChild(preview);
+    paintLink(meal);
+    var ingHead = document.createElement("p");
+    ingHead.className = "up";
+    ingHead.textContent = "Ingredients";
+    root.appendChild(ingHead);
+    if (state.toggles.profiles) {
+      var prof = document.createElement("label");
+      prof.className = "field";
+      var pcap = document.createElement("span");
+      pcap.textContent = "Default profile";
+      prof.appendChild(pcap);
+      prof.appendChild(profileSelect(meal.defaultProfile, function (id) {
+        meal.defaultProfile = id;
+      }));
+      root.appendChild(prof);
+    }
+    meal.ingredients.forEach(function (item, index) {
+      var ingBlock = document.createElement("div");
+      ingBlock.className = "ing-block";
+      var iname = document.createElement("input");
+      iname.type = "text";
+      iname.className = "ing-name";
+      iname.id = "ing-" + meal.id + "-" + index + "-name";
+      iname.value = item.name;
+      iname.setAttribute("aria-label", "Ingredient");
+      iname.addEventListener("input", function () { item.name = iname.value; renderGroceries(); });
+      var meta = document.createElement("div");
+      meta.className = "ing-meta";
+      var qty = document.createElement("input");
+      qty.type = "text";
+      qty.id = "ing-" + meal.id + "-" + index + "-qty";
+      qty.value = String(item.qty);
+      qty.setAttribute("aria-label", "Quantity");
+      qty.addEventListener("input", function () { item.qty = Number(qty.value) || 0; renderGroceries(); });
+      var unit = document.createElement("input");
+      unit.type = "text";
+      unit.id = "ing-" + meal.id + "-" + index + "-unit";
+      unit.value = item.unit;
+      unit.setAttribute("aria-label", "Unit");
+      unit.addEventListener("input", function () { item.unit = unit.value; renderGroceries(); });
+      var store = document.createElement("select");
+      store.id = "ing-" + meal.id + "-" + index + "-store";
+      store.setAttribute("aria-label", "Store");
+      var blank = document.createElement("option");
+      blank.value = "";
+      blank.textContent = "Unassigned";
+      store.appendChild(blank);
+      STORES.forEach(function (storeName) {
+        var opt = document.createElement("option");
+        opt.value = storeName;
+        opt.textContent = storeName;
+        store.appendChild(opt);
+      });
+      store.value = item.store && STORES.indexOf(item.store) >= 0 ? item.store : "";
+      store.addEventListener("change", function () {
+        item.store = store.value;
+        renderGroceries();
+      });
+      var remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "tiny";
+      remove.id = "ing-remove-" + meal.id + "-" + index;
+      remove.textContent = "Remove";
+      remove.addEventListener("click", function () {
+        meal.ingredients.splice(index, 1);
+        renderMealLibrary();
+        renderGroceries();
+      });
+      meta.append(qty, unit, store);
+      ingBlock.append(iname, meta, remove);
+      root.appendChild(ingBlock);
+    });
+    var addIng = document.createElement("button");
+    addIng.type = "button";
+    addIng.className = "tiny";
+    addIng.id = "ing-add-" + meal.id;
+    addIng.textContent = "Add ingredient";
+    addIng.addEventListener("click", function () {
+      meal.ingredients.push(ing("new item", 1, "", ""));
+      renderMealLibrary();
+      renderGroceries();
+    });
+    root.appendChild(addIng);
+    var del = document.createElement("button");
+    del.type = "button";
+    del.className = "tiny danger";
+    del.id = "meal-delete-" + meal.id;
+    del.textContent = "Delete meal";
+    del.addEventListener("click", function () {
+      var notes = mealPlacementNotes(meal);
+      if (notes.length) {
+        blockLibraryDelete(meal.name + " is on " + notes.join(", ") + " — remove it there first");
+        return;
+      }
+      if (!window.confirm("Delete this meal?")) return;
+      library.meals = library.meals.filter(function (item) { return item.id !== meal.id; });
+      renderTray();
+      renderGroceries();
+      showScreen("meals");
+    });
+    root.appendChild(del);
   }
 
   function renderChoreLibrary() {
-    var root = document.getElementById("chore-library");
+    var root = document.getElementById("settings-panel-body");
+    if (!root) return;
     root.replaceChildren();
-    library.chores.forEach(function (chore) {
-      var row = document.createElement("div");
-      row.className = "lib-row";
-      var name = document.createElement("input");
-      name.type = "text";
-      name.id = "chore-name-" + chore.id;
-      name.value = chore.name;
-      name.addEventListener("change", function () {
-        var previous = chore.name;
-        var next = name.value.replace(/^\s+|\s+$/g, "") || previous;
-        chore.name = next;
-        name.value = next;
-        Object.keys(plan).forEach(function (iso) {
-          (plan[iso].chores || []).forEach(function (item) {
-            if (item.name === previous) item.name = next;
-          });
+    if (state.screen === "chores") {
+      library.chores.forEach(function (chore) {
+        var row = document.createElement("div");
+        row.className = "lib-row";
+        row.appendChild(starButton(chore));
+        var open = document.createElement("button");
+        open.type = "button";
+        open.className = "name-btn";
+        open.id = "chore-open-" + chore.id;
+        open.textContent = chore.name;
+        open.addEventListener("click", function () { showScreen("chore", chore.id); });
+        row.appendChild(open);
+        root.appendChild(row);
+      });
+      var add = document.createElement("button");
+      add.type = "button";
+      add.className = "add-btn";
+      add.id = "chore-add";
+      add.textContent = "Add chore";
+      add.addEventListener("click", function () {
+        var chore = {
+          id: nextId("ch"),
+          name: "New chore",
+          defaultProfile: null,
+          description: "",
+          favorite: false
+        };
+        library.chores.push(chore);
+        renderTray();
+        showScreen("chore", chore.id);
+      });
+      root.appendChild(add);
+      return;
+    }
+    var chore = null;
+    for (var i = 0; i < library.chores.length; i++) {
+      if (library.chores[i].id === state.detailId) chore = library.chores[i];
+    }
+    if (!chore) return;
+    var name = document.createElement("input");
+    name.type = "text";
+    name.id = "chore-name-" + chore.id;
+    name.value = chore.name;
+    name.setAttribute("aria-label", "Name");
+    name.addEventListener("change", function () {
+      var previous = chore.name;
+      var next = name.value.replace(/^\s+|\s+$/g, "") || previous;
+      chore.name = next;
+      name.value = next;
+      Object.keys(plan).forEach(function (iso) {
+        (plan[iso].chores || []).forEach(function (item) {
+          if (item.name === previous) item.name = next;
         });
-        renderTray();
-        renderMonth();
-        renderWeek();
-        syncAll();
       });
-      var del = document.createElement("button");
-      del.type = "button";
-      del.className = "tiny";
-      del.id = "chore-delete-" + chore.id;
-      del.textContent = "Delete";
-      del.addEventListener("click", function () {
-        var notes = chorePlacementNotes(chore);
-        if (notes.length) {
-          blockLibraryDelete(chore.name + " is on " + notes.join(", ") + " — remove it there first");
-          return;
-        }
-        library.chores = library.chores.filter(function (item) { return item.id !== chore.id; });
-        var note = document.getElementById("library-note");
-        note.hidden = true;
-        note.textContent = "";
-        renderChoreLibrary();
-        renderTray();
-      });
-      row.append(name, del);
-      root.appendChild(row);
-    });
-    var add = document.createElement("button");
-    add.type = "button";
-    add.className = "add-btn";
-    add.id = "chore-add";
-    add.textContent = "Add chore";
-    add.addEventListener("click", function () {
-      library.chores.push({ id: nextId("ch"), name: "New chore", defaultProfile: null });
-      renderChoreLibrary();
       renderTray();
+      renderMonth();
+      renderWeek();
+      syncAll();
     });
-    root.appendChild(add);
+    var choreNameField = document.createElement("label");
+    choreNameField.className = "field";
+    var choreNameCap = document.createElement("span");
+    choreNameCap.textContent = "Name";
+    choreNameField.append(choreNameCap, name);
+    root.appendChild(choreNameField);
+    var desc = document.createElement("textarea");
+    desc.className = "meal-name";
+    desc.rows = 2;
+    desc.id = "chore-desc-" + chore.id;
+    desc.value = chore.description || "";
+    desc.setAttribute("aria-label", "Description");
+    desc.addEventListener("input", function () { chore.description = desc.value; });
+    var choreDescField = document.createElement("label");
+    choreDescField.className = "field";
+    var choreDescCap = document.createElement("span");
+    choreDescCap.textContent = "Description";
+    choreDescField.append(choreDescCap, desc);
+    root.appendChild(choreDescField);
+    if (state.toggles.profiles) {
+      var prof = document.createElement("label");
+      prof.className = "field";
+      var pcap = document.createElement("span");
+      pcap.textContent = "Default profile";
+      prof.appendChild(pcap);
+      prof.appendChild(profileSelect(chore.defaultProfile, function (id) {
+        chore.defaultProfile = id;
+      }));
+      root.appendChild(prof);
+    }
+    var del = document.createElement("button");
+    del.type = "button";
+    del.className = "tiny danger";
+    del.id = "chore-delete-" + chore.id;
+    del.textContent = "Delete chore";
+    del.addEventListener("click", function () {
+      var notes = chorePlacementNotes(chore);
+      if (notes.length) {
+        blockLibraryDelete(chore.name + " is on " + notes.join(", ") + " — remove it there first");
+        return;
+      }
+      if (!window.confirm("Delete this chore?")) return;
+      library.chores = library.chores.filter(function (item) { return item.id !== chore.id; });
+      renderTray();
+      showScreen("chores");
+    });
+    root.appendChild(del);
   }
 
   function renderLibraries() {
-    renderMealLibrary();
-    renderChoreLibrary();
+    if (state.screen === "meals" || state.screen === "meal") renderMealLibrary();
+    if (state.screen === "chores" || state.screen === "chore") renderChoreLibrary();
+    if (state.screen === "units") renderUnits();
+  }
+
+  function keySlug(key) {
+    return String(key || "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "item";
+  }
+
+  function knownKeys() {
+    var seen = {};
+    var keys = [];
+    function add(key) {
+      if (!key || seen[key]) return;
+      seen[key] = true;
+      keys.push(key);
+    }
+    Object.keys(state.purchase).forEach(add);
+    library.meals.forEach(function (meal) {
+      (meal.ingredients || []).forEach(function (item) { add(ingredientKey(item.name)); });
+    });
+    return keys;
+  }
+
+  function setConversion(rule, unitKey, raw) {
+    var text = String(raw == null ? "" : raw).replace(/^\s+|\s+$/g, "");
+    if (!text) {
+      delete rule.conversions[unitKey];
+      return;
+    }
+    var amount = Number(text);
+    if (!amount || amount <= 0) return;
+    rule.conversions[unitKey] = amount;
+  }
+
+  function renderUnits() {
+    var root = document.getElementById("settings-panel-body");
+    if (!root) return;
+    root.replaceChildren();
+    var intro = document.createElement("p");
+    intro.className = "sub";
+    intro.textContent = "Example estimates in CAD per purchase unit. Not live or current prices.";
+    root.appendChild(intro);
+    knownKeys().forEach(function (key) {
+      var rule = ensureRule(key);
+      var block = document.createElement("div");
+      block.className = "lib-block";
+      var title = document.createElement("p");
+      title.className = "up";
+      title.textContent = key;
+      block.appendChild(title);
+      block.appendChild(textField("Purchase unit", "pu-" + keySlug(key), rule.unit, function (value) {
+        rule.unit = value;
+        renderGroceries();
+      }));
+      block.appendChild(textField("Grams per purchase", "conv-" + keySlug(key) + "-g", rule.conversions.g || "", function (value) {
+        setConversion(rule, "g", value);
+        renderGroceries();
+      }));
+      block.appendChild(textField("Each per purchase", "conv-" + keySlug(key) + "-each", rule.conversions[""] || "", function (value) {
+        setConversion(rule, "", value);
+        renderGroceries();
+      }));
+      [
+        ["Real Canadian Superstore", "ss"],
+        ["T&T Supermarket", "tt"],
+        ["Costco", "co"]
+      ].forEach(function (pair) {
+        block.appendChild(textField(pair[0] + " estimate", "est-" + keySlug(key) + "-" + pair[1], rule.estimates[pair[0]] == null ? "" : String(rule.estimates[pair[0]]), function (value) {
+          var text = String(value).replace(/^\s+|\s+$/g, "");
+          if (!text) rule.estimates[pair[0]] = null;
+          else {
+            var number = Number(text);
+            rule.estimates[pair[0]] = isNaN(number) ? null : Math.round(number * 100) / 100;
+          }
+          renderGroceries();
+        }));
+      });
+      root.appendChild(block);
+    });
   }
 
   function renderGroceries() {
     var root = document.getElementById("groceries");
     if (!root || root.hidden) return;
+    var active = document.activeElement;
+    var activeId = active && active.id ? active.id : "";
+    var selStart = active && typeof active.selectionStart === "number" ? active.selectionStart : null;
     var model = groceryModel(groceryStart());
     document.getElementById("groceries-week").textContent = weekTitle(model.start);
     var body = document.getElementById("groceries-body");
     body.replaceChildren();
-    if (!model.groups.length) {
+    if (!model.lines.length) {
       var none = document.createElement("p");
       none.className = "none";
       none.textContent = "No meals in this week.";
       body.appendChild(none);
       return;
     }
+    var missing = 0;
+    var grandCents = 0;
+    var grandCount = 0;
     model.groups.forEach(function (group) {
       var head = document.createElement("button");
       head.type = "button";
@@ -2580,8 +3278,17 @@
         renderGroceries();
       });
       body.appendChild(head);
-      if (!open) return;
+      var subCents = 0;
+      var subCount = 0;
       group.items.forEach(function (item) {
+        var cents = null;
+        if (item.purchaseQty != null) {
+          var estimate = estimateValue(item.key, item.store);
+          if (estimate != null) cents = Math.round(estimate * 100) * item.purchaseQty;
+        }
+        if (cents == null) missing += 1;
+        else { subCents += cents; subCount += 1; grandCents += cents; grandCount += 1; }
+        if (!open) return;
         var row = document.createElement("div");
         row.className = "grow";
         row.dataset.store = group.store;
@@ -2590,20 +3297,40 @@
           var box = document.createElement("input");
           box.type = "checkbox";
           box.className = "gtick";
-          box.checked = !!state.groceryDone[item.key];
+          var tickId = model.start + "|" + item.key;
+          box.checked = !!state.groceryDone[tickId];
           box.setAttribute("aria-label", "Got " + item.name);
           box.addEventListener("change", function () {
-            state.groceryDone[item.key] = box.checked;
+            state.groceryDone[tickId] = box.checked;
           });
           row.appendChild(box);
         }
+        var main = document.createElement("div");
+        main.className = "gmain";
         var name = document.createElement("span");
         name.className = "gname";
         name.textContent = item.name + " — " + item.qtyText;
-        row.appendChild(name);
+        main.appendChild(name);
+        if (item.recipeText && /[a-z]/i.test(item.recipeText) && item.recipeText !== item.qtyText) {
+          var recipe = document.createElement("span");
+          recipe.className = "grecipe";
+          recipe.textContent = item.recipeText;
+          main.appendChild(recipe);
+        }
+        var cost = document.createElement("span");
+        cost.className = "gcost";
+        cost.textContent = cents == null ? "No estimate" : money(cents / 100);
+        main.appendChild(cost);
+        if (item.cue) {
+          var cue = document.createElement("span");
+          cue.className = "gcue";
+          cue.textContent = item.cue;
+          main.appendChild(cue);
+        }
+        row.appendChild(main);
         var move = document.createElement("select");
         move.className = "gmove";
-        move.id = "store-" + item.key.replace(/[^a-z0-9]+/g, "-");
+        move.id = "store-" + keySlug(item.key);
         move.setAttribute("aria-label", "Store for " + item.name);
         var STORE_SHORT = {
           "Costco": "Costco",
@@ -2624,15 +3351,81 @@
           renderGroceries();
         });
         row.appendChild(move);
+        var edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "gedit";
+        edit.id = "gedit-" + keySlug(item.key);
+        edit.textContent = state.groceryEdit[item.key] ? "Done" : "Edit";
+        edit.setAttribute("aria-expanded", state.groceryEdit[item.key] ? "true" : "false");
+        edit.addEventListener("click", function () {
+          state.groceryEdit[item.key] = !state.groceryEdit[item.key];
+          renderGroceries();
+        });
+        row.appendChild(edit);
         body.appendChild(row);
+        if (!state.groceryEdit[item.key]) return;
+        var editor = document.createElement("div");
+        editor.className = "geditor";
+        var rule = ensureRule(item.key);
+        editor.appendChild(textField("Purchase unit", "row-unit-" + keySlug(item.key), rule.unit, function (value) {
+          rule.unit = value;
+          renderGroceries();
+        }));
+        editor.appendChild(textField("Grams per purchase", "row-g-" + keySlug(item.key), rule.conversions.g || "", function (value) {
+          setConversion(rule, "g", value);
+          renderGroceries();
+        }));
+        editor.appendChild(textField("Each per purchase", "row-each-" + keySlug(item.key), rule.conversions[""] || "", function (value) {
+          setConversion(rule, "", value);
+          renderGroceries();
+        }));
+        if (item.store !== "Unassigned") {
+          editor.appendChild(textField("Estimate at this store", "row-est-" + keySlug(item.key), rule.estimates[item.store] == null ? "" : String(rule.estimates[item.store]), function (value) {
+            var text = String(value).replace(/^\s+|\s+$/g, "");
+            if (!text) rule.estimates[item.store] = null;
+            else {
+              var number = Number(text);
+              rule.estimates[item.store] = isNaN(number) ? null : Math.round(number * 100) / 100;
+            }
+            renderGroceries();
+          }));
+        }
+        body.appendChild(editor);
       });
+      if (open) {
+        var sub = document.createElement("p");
+        sub.className = "gsub";
+        sub.textContent = subCount ? "Estimated subtotal " + money(subCents / 100) : "Estimated subtotal";
+        body.appendChild(sub);
+      }
     });
+    var total = document.createElement("p");
+    total.id = "groc-total";
+    total.className = "gtotal";
+    total.textContent = grandCount ? "Estimated total " + money(grandCents / 100) : "Estimated total";
+    body.appendChild(total);
+    if (missing) {
+      var note = document.createElement("p");
+      note.id = "groc-missing";
+      note.className = "gnote";
+      note.textContent = missing === 1 ? "1 item has no estimate" : missing + " items have no estimate";
+      body.appendChild(note);
+    }
+    if (activeId) {
+      var next = document.getElementById(activeId);
+      if (next) {
+        next.focus();
+        if (selStart != null && next.setSelectionRange) {
+          try { next.setSelectionRange(selStart, selStart); } catch (err) { /* number inputs */ }
+        }
+      }
+    }
   }
 
   function syncAll() {
     var seen = {};
-    var dt = new Date(2026, 10, 29);
-    var end = new Date(2027, 0, 16);
+    var dt = parseISO(state.rangeStart);
+    var end = parseISO(state.rangeEnd);
     for (; dt <= end; dt = addDays(dt, 1)) {
       var iso = isoOf(dt);
       seen[iso] = true;
@@ -2643,6 +3436,7 @@
     });
   }
 
+  loadPurchase();
   buildLibrary();
   loadSeed();
   normalizePlan();
@@ -2658,10 +3452,11 @@
   renderHistory();
   refreshUndo();
   setTrayPx(state.trayPx);
-  setView("week");
+  setView("week", true);
   scrollWeekTo(TODAY);
   updateStripFromScroll();
-  setView("month");
+  setView("month", true);
+  state.shownWeek = sundayOf(TODAY);
   window.addEventListener("resize", function () {
     setTrayPx(state.trayPx);
   });
