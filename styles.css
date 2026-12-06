@@ -888,6 +888,9 @@ button:focus-visible,
   min-height: 0;
   padding: 2px 10px 16px 0;
 }
+/* The tray draws its own scroll bar, so hide the browser's (a second bar on a computer). */
+.cards { scrollbar-width: none; }
+.cards::-webkit-scrollbar { display: none; }
 
 .chip {
   display: flex;
