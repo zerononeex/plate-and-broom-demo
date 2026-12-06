@@ -101,14 +101,16 @@
     <div id="live" class="sr" aria-live="polite"></div>
     <div id="groceries" class="screen" hidden>
       <div class="sheet">
-        <div class="ph">
-          <h2 id="groceries-title" class="serif" tabindex="-1">Groceries</h2>
-        </div>
-        <p id="estimate-banner" class="banner">Example estimates — not live or current prices.</p>
-        <div class="week-switch">
-          <button type="button" id="groc-prev" aria-label="Previous week">Prev</button>
-          <p id="groceries-week" class="sub"></p>
-          <button type="button" id="groc-next" aria-label="Next week">Next</button>
+        <div class="gstick">
+          <div class="ph">
+            <h2 id="groceries-title" class="serif" tabindex="-1">Groceries</h2>
+          </div>
+          <p id="estimate-banner" class="banner">Example estimates — not live or current prices.</p>
+          <div class="week-switch">
+            <button type="button" id="groc-prev" aria-label="Previous week">Prev</button>
+            <p id="groceries-week" class="sub"></p>
+            <button type="button" id="groc-next" aria-label="Next week">Next</button>
+          </div>
         </div>
         <div id="groceries-body"></div>
       </div>
@@ -138,13 +140,14 @@
             </button>
           </div>
           <div class="stools" id="settings-tools" hidden>
-            <button type="button" id="meal-add" class="add-btn wide" hidden>Add meal</button>
-            <button type="button" id="chore-add" class="add-btn wide" hidden>Add chore</button>
+            <input type="text" id="lib-q" class="lib-q" placeholder="Search meals" aria-label="Search meals" autocomplete="off" enterkeyhint="search">
+            <button type="button" id="meal-add" class="add-btn" hidden>Add meal</button>
+            <button type="button" id="chore-add" class="add-btn" hidden>Add chore</button>
           </div>
         </div>
         <div id="settings-home" hidden></div>
         <div id="settings-general">
-          <p id="version-label" class="version">v0.93 (fake data)</p>
+          <p id="version-label" class="version">v0.94 (fake data)</p>
           <p class="up">Header</p>
           <label class="toggle" for="toggle-showUndo">
             <input type="checkbox" id="toggle-showUndo">

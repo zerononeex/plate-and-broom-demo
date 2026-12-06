@@ -509,11 +509,11 @@ button:focus-visible,
 
 .cell .br {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 0;
-  font-size: 11px;
+  gap: 2px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ink);
   line-height: 1.05;
@@ -1157,7 +1157,16 @@ html.dragging .week-list { overflow: hidden; }
   box-shadow: none;
   padding: 0 12px 14px;
 }
-.sheet > .ph { padding-top: 8px; }
+.gstick {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--surface);
+  margin: 0 -12px;
+  padding: 8px 12px 6px;
+  border-bottom: 1px solid var(--hair);
+}
+.gstick .banner { margin-bottom: 6px; }
 
 .version {
   font-size: 13px;
@@ -1452,8 +1461,22 @@ html.dragging .week-list { overflow: hidden; }
   margin: 0 -12px;
   padding: 8px 12px 0;
 }
-.stools { padding: 8px 4px; border-bottom: 1px solid var(--hair); background: var(--surface); }
-.add-btn.wide { width: 100%; text-align: left; padding: 0 12px; font-size: 16px; }
+.stools { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--hair); background: var(--surface); }
+.lib-q {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  padding: 0 10px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.stools .add-btn { flex: none; white-space: nowrap; }
 .fold { margin: 8px 0 0; border-top: 1px solid var(--hair); }
 .fold > summary {
   list-style: none;

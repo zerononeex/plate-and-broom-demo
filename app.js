@@ -99,6 +99,7 @@
     groceryCursor: null,
     azSort: false,
     query: "",
+    libQuery: "",
     searchOpen: false,
     monthTitle: null,
     armedDelete: null,
@@ -1028,12 +1029,13 @@
       if (choreList.length) {
         var br = document.createElement("span");
         br.className = "br";
-        br.appendChild(svgHost(ICON.broom));
         var choreText = document.createElement("span");
         choreText.className = "chore-label";
         choreText.dataset.count = String(choreList.length);
-        choreText.textContent = choreList.length === 1 ? "1 chore" : choreList.length + " chores";
+        choreText.textContent = String(choreList.length);
         br.appendChild(choreText);
+        br.appendChild(svgHost(ICON.broom));
+        br.setAttribute("aria-label", choreList.length === 1 ? "1 chore" : choreList.length + " chores");
         cell.appendChild(br);
       }
       cells.appendChild(cell);
@@ -2622,9 +2624,7 @@
     var labels = monthGrid.querySelectorAll(".chore-label");
     for (var i = 0; i < labels.length; i++) {
       var count = Number(labels[i].dataset.count || "0");
-      if (mode === "full") labels[i].textContent = count === 1 ? "1 chore" : count + " chores";
-      else if (mode === "short") labels[i].textContent = count + "c";
-      else if (mode === "count") labels[i].textContent = String(count);
+      if (mode === "full" || mode === "short" || mode === "count") labels[i].textContent = String(count);
       else labels[i].textContent = "";
     }
   }
@@ -2941,6 +2941,15 @@
     document.getElementById("settings-tools").hidden = name !== "meals" && name !== "chores";
     document.getElementById("meal-add").hidden = name !== "meals";
     document.getElementById("chore-add").hidden = name !== "chores";
+    var libKind = name === "meals" || name === "meal" ? "meals" : (name === "chores" || name === "chore" ? "chores" : "");
+    if (libKind !== state.libKind) {
+      state.libKind = libKind;
+      state.libQuery = "";
+    }
+    var libQ = document.getElementById("lib-q");
+    libQ.value = state.libQuery;
+    libQ.placeholder = "Search " + (libKind || "meals");
+    libQ.setAttribute("aria-label", "Search " + (libKind || "meals"));
     state.armedDelete = null;
     var tab = "general";
     if (name === "meals" || name === "meal") tab = "meals";
@@ -3009,7 +3018,9 @@
     state.armedDelete = null;
     root.replaceChildren();
     if (state.screen === "meals") {
-      library.meals.forEach(function (meal) {
+      var mealHits = libraryMatches(library.meals);
+      if (!mealHits.length) root.appendChild(libraryNone("meals"));
+      mealHits.forEach(function (meal) {
         var row = document.createElement("div");
         row.className = "lib-row";
         row.appendChild(starButton(meal));
@@ -3211,7 +3222,9 @@
     state.armedDelete = null;
     root.replaceChildren();
     if (state.screen === "chores") {
-      library.chores.forEach(function (chore) {
+      var choreHits = libraryMatches(library.chores);
+      if (!choreHits.length) root.appendChild(libraryNone("chores"));
+      choreHits.forEach(function (chore) {
         var row = document.createElement("div");
         row.className = "lib-row";
         row.appendChild(starButton(chore));
@@ -3299,6 +3312,24 @@
       showScreen("chores");
     });
     root.appendChild(del);
+  }
+
+  // The search bar above the Meals and Chores lists filters them as you type.
+  function libraryMatches(list) {
+    var q = String(state.libQuery || "").replace(/^\s+|\s+$/g, "").toLowerCase();
+    if (!q) return list;
+    return list.filter(function (item) {
+      return String(item.name).toLowerCase().indexOf(q) >= 0 ||
+        String(item.description || "").toLowerCase().indexOf(q) >= 0;
+    });
+  }
+
+  function libraryNone(noun) {
+    var p = document.createElement("p");
+    p.className = "none";
+    p.id = "lib-none";
+    p.textContent = state.libQuery ? "No " + noun + " match “" + state.libQuery + "”." : "No " + noun + " yet.";
+    return p;
   }
 
   // First tap asks, second tap deletes. No browser pop-up.
@@ -3663,6 +3694,11 @@
     }
   }
 
+  document.getElementById("lib-q").addEventListener("input", function (e) {
+    state.libQuery = e.target.value;
+    if (state.screen === "meals") renderMealLibrary();
+    if (state.screen === "chores") renderChoreLibrary();
+  });
   onPress("meal-add", function () {
     var meal = newMeal();
     showScreen("meal", meal.id);
