@@ -54,18 +54,29 @@
           <button type="button" id="tray-meals" class="on" aria-pressed="true">Meals</button>
           <button type="button" id="tray-chores" aria-pressed="false">Chores</button>
         </div>
-        <button type="button" id="tray-az" class="az" aria-pressed="false">A–Z</button>
+        <span class="trow-sp"></span>
+        <button type="button" id="tray-add" class="tbtn" aria-label="Add meal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button type="button" id="tray-search" class="tbtn" aria-label="Search" aria-pressed="false" aria-controls="tray-find">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>
+        </button>
+        <button type="button" id="tray-az" class="tbtn az" aria-pressed="false" aria-label="Sort A to Z">A–Z</button>
+      </div>
+      <div class="tray-find" id="tray-find" hidden>
+        <input type="text" id="tray-q" placeholder="Search meals" aria-label="Search meals" autocomplete="off" enterkeyhint="search">
+        <button type="button" id="tray-q-clear" class="tbtn" aria-label="Clear search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>
+        </button>
       </div>
       <div class="tray-break" aria-hidden="true"></div>
       <p class="hint" id="hint">Drop on a day, or hold to pick a slot.</p>
       <p id="refuse" class="refuse" hidden></p>
-      <p id="tray-more-above" class="tray-more" hidden>More above</p>
       <div class="cards-wrap" id="cards-wrap">
-        <div class="tray-fade top" id="tray-fade-top" hidden></div>
         <div class="cards" id="tray-cards" role="list"></div>
-        <div class="tray-fade bottom" id="tray-fade-bottom" hidden></div>
+        <p class="tray-none" id="tray-none" hidden></p>
+        <div class="tray-bar" id="tray-bar" aria-hidden="true" hidden><i id="tray-thumb"></i></div>
       </div>
-      <p id="tray-more-below" class="tray-more" hidden>More below</p>
     </div>
     </div>
 
@@ -110,7 +121,6 @@
       <div class="sheet">
         <div class="settings-stick">
           <div class="ph">
-            <button type="button" id="settings-back" class="back" hidden>Back</button>
             <h2 id="settings-title" class="serif" tabindex="-1">General</h2>
           </div>
           <div class="stb" role="tablist" aria-label="Settings sections">
@@ -127,17 +137,32 @@
               <span>Chores</span>
             </button>
           </div>
+          <div class="stools" id="settings-tools" hidden>
+            <button type="button" id="meal-add" class="add-btn wide" hidden>Add meal</button>
+            <button type="button" id="chore-add" class="add-btn wide" hidden>Add chore</button>
+          </div>
         </div>
         <div id="settings-home" hidden></div>
         <div id="settings-general">
-          <p id="version-label" class="version">v0.92 (fake data)</p>
+          <p id="version-label" class="version">v0.93 (fake data)</p>
           <p class="up">Header</p>
           <label class="toggle" for="toggle-showUndo">
             <input type="checkbox" id="toggle-showUndo">
             <span>Show Undo button</span>
           </label>
           <p class="sub" id="undo-note">Off until you turn it on. Puts the word Undo at the top right.</p>
-          <p class="up">Colour scheme</p>
+          <p class="up">Options</p>
+          <div id="option-settings"></div>
+          <div id="time-settings"></div>
+          <div id="profile-settings"></div>
+          <button type="button" id="open-units" class="menu-row">Units and estimates</button>
+          <details class="fold" id="fold-snacks">
+            <summary>Snack slots</summary>
+            <p class="sub">A fourth meal stays off until you turn a snack on. You can add two.</p>
+            <div id="snack-settings"></div>
+          </details>
+          <details class="fold" id="fold-theme">
+            <summary>Colour scheme</summary>
           <div class="themes" id="theme-picker" role="radiogroup" aria-label="Colour scheme">
             <button type="button" class="theme-tile" id="theme-oat" role="radio" data-theme-key="oat" aria-checked="true">
               <span class="strips" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
@@ -170,21 +195,16 @@
               <svg class="tcheck" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 9.5 17 19 7"/></svg>
             </button>
           </div>
-          <p class="up">Recent actions</p>
-          <div class="settings-actions">
-            <button type="button" id="settings-undo">Undo</button>
-            <button type="button" id="settings-redo">Redo</button>
-          </div>
-          <ol id="history"></ol>
-          <p id="history-empty" class="none">Nothing to undo yet.</p>
-          <p class="up">Options</p>
-          <div id="option-settings"></div>
-          <div id="time-settings"></div>
-          <div id="profile-settings"></div>
-          <p class="up">Snack slots</p>
-          <p class="sub">A fourth meal stays off until you turn a snack on. You can add two.</p>
-          <div id="snack-settings"></div>
-          <button type="button" id="open-units" class="menu-row">Units and estimates</button>
+          </details>
+          <details class="fold" id="fold-log">
+            <summary>Activity log</summary>
+            <div class="settings-actions">
+              <button type="button" id="settings-undo">Undo</button>
+              <button type="button" id="settings-redo">Redo</button>
+            </div>
+            <ol id="history"></ol>
+            <p id="history-empty" class="none">Nothing to undo yet.</p>
+          </details>
         </div>
         <div id="settings-panel" hidden>
           <p id="library-note" class="note" hidden></p>
