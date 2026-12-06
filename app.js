@@ -98,12 +98,16 @@
     shownWeek: null,
     groceryCursor: null,
     azSort: false,
+    query: "",
+    searchOpen: false,
+    monthTitle: null,
+    armedDelete: null,
     screen: "general",
     showUndo: false,
     theme: "oat",
     detailId: null,
-    rangeStart: "2026-11-29",
-    rangeEnd: "2027-01-16",
+    rangeStart: null,
+    rangeEnd: null,
     purchase: {},
     groceryEdit: {}
   };
@@ -885,13 +889,107 @@
     return span;
   }
 
+  // The plan reaches 6 months back and 6 months forward from today's month,
+  // and further back to the first month that has anything planned.
+  var MONTHS_BACK = 6;
+  var MONTHS_FORWARD = 6;
+
+  function dayHasPlan(day) {
+    if (!day) return false;
+    if (day.chores && day.chores.length) return true;
+    return ["breakfast", "lunch", "dinner", "snack1", "snack2"].some(function (slot) {
+      return !!(day[slot] && day[slot].length);
+    });
+  }
+
+  function firstPlannedISO() {
+    var first = null;
+    Object.keys(plan).forEach(function (iso) {
+      if (dayHasPlan(plan[iso]) && (!first || iso < first)) first = iso;
+    });
+    return first;
+  }
+
+  function monthSpan() {
+    var today = parseISO(TODAY);
+    var start = new Date(today.getFullYear(), today.getMonth() - MONTHS_BACK, 1);
+    var history = firstPlannedISO();
+    if (history) {
+      var h = parseISO(history);
+      var hStart = new Date(h.getFullYear(), h.getMonth(), 1);
+      if (hStart < start) start = hStart;
+    }
+    var end = new Date(today.getFullYear(), today.getMonth() + MONTHS_FORWARD + 1, 0);
+    return { start: start, end: end };
+  }
+
+  function applySpan() {
+    var span = monthSpan();
+    var weekStart = addDays(span.start, -span.start.getDay());
+    var weekEnd = addDays(span.end, 6 - span.end.getDay());
+    if (!state.rangeStart || parseISO(state.rangeStart) > weekStart) state.rangeStart = isoOf(weekStart);
+    if (!state.rangeEnd || parseISO(state.rangeEnd) < weekEnd) state.rangeEnd = isoOf(weekEnd);
+    return span;
+  }
+
+  function monthKey(date) {
+    return date.getFullYear() + "-" + pad(date.getMonth() + 1);
+  }
+
+  function setMonthTitle(key) {
+    if (!key) return;
+    state.monthTitle = key;
+    if (state.view !== "month" || state.panel !== "plan") return;
+    var parts = key.split("-");
+    titleEl.replaceChildren();
+    titleEl.appendChild(document.createTextNode(MON[Number(parts[1]) - 1] + " "));
+    var small = document.createElement("small");
+    small.textContent = parts[0];
+    titleEl.appendChild(small);
+  }
+
+  function monthInView() {
+    var blocks = monthGrid.querySelectorAll(".mblock");
+    if (!blocks.length) return state.monthTitle;
+    var top = monthGrid.getBoundingClientRect().top;
+    for (var i = 0; i < blocks.length; i++) {
+      if (blocks[i].getBoundingClientRect().bottom > top + 48) return blocks[i].dataset.month;
+    }
+    return blocks[blocks.length - 1].dataset.month;
+  }
+
+  function scrollMonthTo(key) {
+    var block = monthGrid.querySelector('.mblock[data-month="' + key + '"]');
+    if (!block) return;
+    monthGrid.scrollTop += block.getBoundingClientRect().top - monthGrid.getBoundingClientRect().top;
+  }
+
   function renderMonth() {
+    var keep = monthGrid.scrollTop;
     monthGrid.replaceChildren();
-    var first = new Date(2026, 11, 1);
-    var start = addDays(first, -first.getDay());
-    var last = new Date(2026, 11, 31);
-    var end = addDays(last, 6 - last.getDay());
-    for (var dt = start; dt <= end; dt = addDays(dt, 1)) {
+    var span = applySpan();
+    var block = null;
+    var cells = null;
+    for (var dt = new Date(span.start.getTime()); dt <= span.end; dt = addDays(dt, 1)) {
+      if (dt.getDate() === 1) {
+        block = document.createElement("section");
+        block.className = "mblock";
+        block.dataset.month = monthKey(dt);
+        block.setAttribute("aria-label", MON[dt.getMonth()] + " " + dt.getFullYear());
+        var head = document.createElement("div");
+        head.className = "mhead";
+        head.textContent = MON[dt.getMonth()] + " " + dt.getFullYear();
+        cells = document.createElement("div");
+        cells.className = "mcells";
+        block.append(head, cells);
+        monthGrid.appendChild(block);
+        for (var b = 0; b < dt.getDay(); b++) {
+          var blank = document.createElement("div");
+          blank.className = "cell blank";
+          blank.setAttribute("aria-hidden", "true");
+          cells.appendChild(blank);
+        }
+      }
       var iso = isoOf(dt);
       var day = getDay(iso);
       var cell = document.createElement("div");
@@ -900,7 +998,6 @@
       cell.setAttribute("role", "button");
       cell.tabIndex = 0;
       cell.setAttribute("aria-label", heading(iso));
-      if (dt.getMonth() !== 11) cell.classList.add("out");
       if (iso === TODAY) cell.classList.add("today");
       if (iso === state.holdKey) cell.classList.add("holding");
       if (state.just && state.just.iso === iso) cell.classList.add("just");
@@ -939,8 +1036,9 @@
         br.appendChild(choreText);
         cell.appendChild(br);
       }
-      monthGrid.appendChild(cell);
+      cells.appendChild(cell);
     }
+    monthGrid.scrollTop = keep;
     fitMonthGrid();
   }
 
@@ -1117,7 +1215,9 @@
   }
 
   function updateStripFromScroll() {
-    if (weekView.hidden) return;
+    // While Groceries or Settings covers the plan, the week list has no layout.
+    // Reading it then would snap the week back to the first day in the range.
+    if (weekView.hidden || !weekListUsable()) return;
     var iso = firstFullyVisible();
     state.weekAnchor = iso;
     state.shownWeek = sundayOf(iso);
@@ -1137,6 +1237,8 @@
     var list = state.tray === "meal"
       ? library.meals.filter(function (meal) { return meal.tray !== false || meal.favorite; })
       : library.chores.slice();
+    var q = state.searchOpen ? String(state.query || "").replace(/^\s+|\s+$/g, "").toLowerCase() : "";
+    if (q) list = list.filter(function (item) { return String(item.name).toLowerCase().indexOf(q) >= 0; });
     var fav = [];
     var rest = [];
     list.forEach(function (item) { (item.favorite ? fav : rest).push(item); });
@@ -1165,13 +1267,34 @@
     return star;
   }
 
+  // A slim scroll bar on the right of the tray shows how much is above and below.
   function cueTray() {
-    var above = trayCards.scrollTop > 2;
-    var below = trayCards.scrollTop + trayCards.clientHeight < trayCards.scrollHeight - 2;
-    document.getElementById("tray-fade-top").hidden = !above;
-    document.getElementById("tray-fade-bottom").hidden = !below;
-    document.getElementById("tray-more-above").hidden = !above;
-    document.getElementById("tray-more-below").hidden = !below;
+    var bar = document.getElementById("tray-bar");
+    var thumb = document.getElementById("tray-thumb");
+    var view = trayCards.clientHeight;
+    var full = trayCards.scrollHeight;
+    var more = full > view + 2;
+    bar.hidden = !more;
+    if (!more) return;
+    bar.style.top = trayCards.offsetTop + 2 + "px";
+    bar.style.height = Math.max(0, view - 10) + "px";
+    var track = Math.max(0, view - 10);
+    var size = Math.max(24, Math.round(track * view / full));
+    var room = Math.max(0, track - size);
+    var span = Math.max(1, full - view);
+    thumb.style.height = size + "px";
+    thumb.style.top = Math.round(room * Math.min(1, trayCards.scrollTop / span)) + "px";
+  }
+
+  function scrollTrayFromBar(clientY) {
+    var bar = document.getElementById("tray-bar");
+    var thumb = document.getElementById("tray-thumb");
+    var r = bar.getBoundingClientRect();
+    var size = thumb.offsetHeight || 24;
+    var room = Math.max(1, r.height - size);
+    var ratio = Math.max(0, Math.min(1, (clientY - r.top - size / 2) / room));
+    trayCards.scrollTop = ratio * Math.max(0, trayCards.scrollHeight - trayCards.clientHeight);
+    cueTray();
   }
 
   function renderTray() {
@@ -1195,6 +1318,15 @@
       chip.appendChild(starButton(item));
       trayCards.appendChild(chip);
     });
+    var none = document.getElementById("tray-none");
+    var shown = trayCards.children.length;
+    none.hidden = shown > 0;
+    none.textContent = shown ? "" : (state.searchOpen && state.query ? "Nothing matches “" + state.query + "”." : "Nothing here yet. Tap + to add one.");
+    var noun = kind === "meal" ? "meal" : "chore";
+    document.getElementById("tray-add").setAttribute("aria-label", "Add " + noun);
+    var q = document.getElementById("tray-q");
+    q.placeholder = "Search " + noun + "s";
+    q.setAttribute("aria-label", "Search " + noun + "s");
     if (state.didPlace) hint.hidden = true;
     else hint.textContent = "Drop on a day, or hold to pick a slot.";
     trayCards.querySelectorAll(".chip").forEach(function (chip) {
@@ -1324,12 +1456,11 @@
     weekView.hidden = view !== "week";
     paintTabs();
     if (view === "month") {
-      titleEl.replaceChildren();
-      titleEl.appendChild(document.createTextNode("December "));
-      var small = document.createElement("small");
-      small.textContent = "2026";
-      titleEl.appendChild(small);
       fitMonthGrid();
+      var shown = monthInView();
+      var want = state.monthTitle || monthKey(parseISO(TODAY));
+      if (shown !== want) scrollMonthTo(want);
+      setMonthTitle(want);
     } else {
       titleEl.textContent = "Week";
       if (state.shownWeek && sundayOf(firstFullyVisible()) !== state.shownWeek) scrollWeekTo(state.shownWeek);
@@ -2419,11 +2550,6 @@
     applyUndo();
   });
   onPress("settings-open", showSettings);
-  onPress("settings-back", function () {
-    if (state.screen === "meal") showScreen("meals");
-    else if (state.screen === "chore") showScreen("chores");
-    else showScreen("general");
-  });
   onPress("settings-go-meals", function () { showScreen("meals"); });
   onPress("settings-go-chores", function () { showScreen("chores"); });
   onPress("settings-go-general", function () { showScreen("general"); });
@@ -2504,7 +2630,7 @@
   }
 
   function monthProblems() {
-    var cells = monthGrid.querySelectorAll(".cell");
+    var cells = monthGrid.querySelectorAll(".cell[data-date]");
     for (var c = 0; c < cells.length; c++) {
       var cell = cells[c];
       var bounds = rectOf(cell);
@@ -2539,13 +2665,6 @@
 
   function fitMonthGrid() {
     if (monthView.hidden) return;
-    var rows = Math.max(1, Math.round(monthGrid.children.length / 7));
-    var minPx = 96;
-    monthGrid.style.gridTemplateRows = "repeat(" + rows + ", minmax(" + minPx + "px, auto))";
-    if (monthGrid.clientHeight > 40 && monthGrid.scrollHeight <= monthGrid.clientHeight + 8) {
-      minPx = Math.ceil((monthGrid.clientHeight + 48) / rows);
-      monthGrid.style.gridTemplateRows = "repeat(" + rows + ", minmax(" + minPx + "px, auto))";
-    }
     var modes = ["full", "short", "count", "date"];
     for (var i = 0; i < modes.length; i++) {
       monthGrid.dataset.fit = modes[i];
@@ -2815,12 +2934,14 @@
     var home = document.getElementById("settings-home");
     var general = document.getElementById("settings-general");
     var panel = document.getElementById("settings-panel");
-    var back = document.getElementById("settings-back");
     var title = document.getElementById("settings-title");
     home.hidden = true;
     general.hidden = name !== "general";
     panel.hidden = name === "home" || name === "general";
-    back.hidden = name === "home" || name === "general";
+    document.getElementById("settings-tools").hidden = name !== "meals" && name !== "chores";
+    document.getElementById("meal-add").hidden = name !== "meals";
+    document.getElementById("chore-add").hidden = name !== "chores";
+    state.armedDelete = null;
     var tab = "general";
     if (name === "meals" || name === "meal") tab = "meals";
     else if (name === "chores" || name === "chore") tab = "chores";
@@ -2885,6 +3006,7 @@
   function renderMealLibrary() {
     var root = document.getElementById("settings-panel-body");
     if (!root) return;
+    state.armedDelete = null;
     root.replaceChildren();
     if (state.screen === "meals") {
       library.meals.forEach(function (meal) {
@@ -2900,27 +3022,6 @@
         row.appendChild(open);
         root.appendChild(row);
       });
-      var add = document.createElement("button");
-      add.type = "button";
-      add.className = "add-btn";
-      add.id = "meal-add";
-      add.textContent = "Add meal";
-      add.addEventListener("click", function () {
-        var meal = {
-          id: nextId("m"),
-          name: "New meal",
-          ingredients: [],
-          defaultProfile: null,
-          description: "",
-          link: "",
-          favorite: false,
-          tray: true
-        };
-        library.meals.push(meal);
-        renderTray();
-        showScreen("meal", meal.id);
-      });
-      root.appendChild(add);
       return;
     }
     var meal = null;
@@ -3088,13 +3189,14 @@
     del.className = "tiny danger";
     del.id = "meal-delete-" + meal.id;
     del.textContent = "Delete meal";
+    del.dataset.label = "Delete meal";
     del.addEventListener("click", function () {
       var notes = mealPlacementNotes(meal);
       if (notes.length) {
         blockLibraryDelete(meal.name + " is on " + notes.join(", ") + " — remove it there first");
         return;
       }
-      if (!window.confirm("Delete this meal?")) return;
+      if (!armDelete(del, meal.id)) return;
       library.meals = library.meals.filter(function (item) { return item.id !== meal.id; });
       renderTray();
       renderGroceries();
@@ -3106,6 +3208,7 @@
   function renderChoreLibrary() {
     var root = document.getElementById("settings-panel-body");
     if (!root) return;
+    state.armedDelete = null;
     root.replaceChildren();
     if (state.screen === "chores") {
       library.chores.forEach(function (chore) {
@@ -3121,24 +3224,6 @@
         row.appendChild(open);
         root.appendChild(row);
       });
-      var add = document.createElement("button");
-      add.type = "button";
-      add.className = "add-btn";
-      add.id = "chore-add";
-      add.textContent = "Add chore";
-      add.addEventListener("click", function () {
-        var chore = {
-          id: nextId("ch"),
-          name: "New chore",
-          defaultProfile: null,
-          description: "",
-          favorite: false
-        };
-        library.chores.push(chore);
-        renderTray();
-        showScreen("chore", chore.id);
-      });
-      root.appendChild(add);
       return;
     }
     var chore = null;
@@ -3201,18 +3286,79 @@
     del.className = "tiny danger";
     del.id = "chore-delete-" + chore.id;
     del.textContent = "Delete chore";
+    del.dataset.label = "Delete chore";
     del.addEventListener("click", function () {
       var notes = chorePlacementNotes(chore);
       if (notes.length) {
         blockLibraryDelete(chore.name + " is on " + notes.join(", ") + " — remove it there first");
         return;
       }
-      if (!window.confirm("Delete this chore?")) return;
+      if (!armDelete(del, chore.id)) return;
       library.chores = library.chores.filter(function (item) { return item.id !== chore.id; });
       renderTray();
       showScreen("chores");
     });
     root.appendChild(del);
+  }
+
+  // First tap asks, second tap deletes. No browser pop-up.
+  function armDelete(button, id) {
+    if (state.armedDelete === id) {
+      state.armedDelete = null;
+      return true;
+    }
+    state.armedDelete = id;
+    button.textContent = "Tap again to delete";
+    button.classList.add("armed");
+    announce("Tap again to delete");
+    clearTimeout(state.armTimer);
+    state.armTimer = setTimeout(function () {
+      if (state.armedDelete !== id) return;
+      state.armedDelete = null;
+      if (button.isConnected) {
+        button.textContent = button.dataset.label || button.textContent;
+        button.classList.remove("armed");
+      }
+    }, 4000);
+    return false;
+  }
+
+  function newMeal() {
+    var meal = {
+      id: nextId("m"),
+      name: "New meal",
+      ingredients: [],
+      defaultProfile: null,
+      description: "",
+      link: "",
+      favorite: false,
+      tray: true
+    };
+    library.meals.push(meal);
+    renderTray();
+    return meal;
+  }
+
+  function newChore() {
+    var chore = {
+      id: nextId("ch"),
+      name: "New chore",
+      defaultProfile: null,
+      description: "",
+      favorite: false
+    };
+    library.chores.push(chore);
+    renderTray();
+    return chore;
+  }
+
+  function focusNewName(id) {
+    setTimeout(function () {
+      var field = document.getElementById(id);
+      if (!field) return;
+      field.focus();
+      try { field.select(); } catch (err) { /* not a text field */ }
+    }, 0);
   }
 
   function renderLibraries() {
@@ -3517,6 +3663,75 @@
     }
   }
 
+  onPress("meal-add", function () {
+    var meal = newMeal();
+    showScreen("meal", meal.id);
+    focusNewName("meal-name-" + meal.id);
+  });
+  onPress("chore-add", function () {
+    var chore = newChore();
+    showScreen("chore", chore.id);
+    focusNewName("chore-name-" + chore.id);
+  });
+  onPress("tray-add", function () {
+    var item = state.tray === "meal" ? newMeal() : newChore();
+    var screen = state.tray === "meal" ? "meal" : "chore";
+    if (state.panel === "settings") showScreen(screen, item.id);
+    else {
+      state.screen = screen;
+      state.detailId = item.id;
+      showSettings();
+    }
+    focusNewName(screen + "-name-" + item.id);
+  });
+  onPress("tray-search", function () {
+    state.searchOpen = !state.searchOpen;
+    document.getElementById("tray-find").hidden = !state.searchOpen;
+    document.getElementById("tray-search").setAttribute("aria-pressed", state.searchOpen ? "true" : "false");
+    if (!state.searchOpen) state.query = "";
+    document.getElementById("tray-q").value = state.query;
+    renderTray();
+    if (state.searchOpen) document.getElementById("tray-q").focus();
+  });
+  document.getElementById("tray-q").addEventListener("input", function (e) {
+    state.query = e.target.value;
+    trayCards.scrollTop = 0;
+    renderTray();
+  });
+  onPress("tray-q-clear", function () {
+    state.query = "";
+    var q = document.getElementById("tray-q");
+    q.value = "";
+    renderTray();
+    q.focus();
+  });
+  (function () {
+    var bar = document.getElementById("tray-bar");
+    var dragging = null;
+    bar.addEventListener("pointerdown", function (e) {
+      e.stopPropagation();
+      e.preventDefault();
+      dragging = e.pointerId;
+      try { bar.setPointerCapture(e.pointerId); } catch (err) { /* moves still bubble */ }
+      scrollTrayFromBar(e.clientY);
+    });
+    bar.addEventListener("pointermove", function (e) {
+      if (dragging !== e.pointerId) return;
+      e.stopPropagation();
+      scrollTrayFromBar(e.clientY);
+    });
+    ["pointerup", "pointercancel"].forEach(function (type) {
+      bar.addEventListener(type, function (e) {
+        if (dragging !== e.pointerId) return;
+        e.stopPropagation();
+        dragging = null;
+      });
+    });
+  })();
+  monthGrid.addEventListener("scroll", function () {
+    if (state.view === "month" && state.panel === "plan") setMonthTitle(monthInView());
+  }, { passive: true });
+
   document.getElementById("toggle-showUndo").addEventListener("change", function (e) {
     state.showUndo = !!e.target.checked;
     refreshUndo();
@@ -3531,6 +3746,7 @@
   buildLibrary();
   loadSeed();
   normalizePlan();
+  applySpan();
   syncAll();
   renderSnackSettings();
   renderOptions();
@@ -3548,6 +3764,8 @@
   scrollWeekTo(TODAY);
   updateStripFromScroll();
   setView("month", true);
+  scrollMonthTo(monthKey(parseISO(TODAY)));
+  setMonthTitle(monthKey(parseISO(TODAY)));
   state.shownWeek = sundayOf(TODAY);
   window.addEventListener("resize", function () {
     setTrayPx(state.trayPx);
