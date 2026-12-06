@@ -25,7 +25,8 @@
   var SLOT_MARK = { breakfast: "B", lunch: "L", dinner: "D" };
 
   var ICON = {
-    grip: '<svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="#8A8174" stroke="#8A8174" stroke-width="2" aria-hidden="true"><circle cx="9" cy="6" r="1.1"/><circle cx="15" cy="6" r="1.1"/><circle cx="9" cy="12" r="1.1"/><circle cx="15" cy="12" r="1.1"/><circle cx="9" cy="18" r="1.1"/><circle cx="15" cy="18" r="1.1"/></svg>',
+    grip: '<svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="6" r="1.1"/><circle cx="15" cy="6" r="1.1"/><circle cx="9" cy="12" r="1.1"/><circle cx="15" cy="12" r="1.1"/><circle cx="9" cy="18" r="1.1"/><circle cx="15" cy="18" r="1.1"/></svg>',
+    chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6.5 15 12l-5.5 5.5"/></svg>',
     broom: '<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v9"/><path d="M9 11h6v2.5H9z"/><path d="M9 13.5 5.5 21h13L15 13.5"/><path d="M10 17l-1 4M12 16v5M14 17l1 4"/></svg>',
     plus: '<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     close: '<svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
@@ -97,7 +98,9 @@
     shownWeek: null,
     groceryCursor: null,
     azSort: false,
-    screen: "home",
+    screen: "general",
+    showUndo: false,
+    theme: "oat",
     detailId: null,
     rangeStart: "2026-11-29",
     rangeEnd: "2027-01-16",
@@ -124,6 +127,8 @@
   var calendar = new window.FakeCalendarAdapter();
   var idSeq = 1;
   var STORES = ["Costco", "Real Canadian Superstore", "T&T Supermarket"];
+  var THEME_KEYS = { oat: 1, sage: 1, harbour: 1, blueberry: 1, raspberry: 1, cedar: 1 };
+  var touchBlocked = false;
   var library = { meals: [], chores: [] };
   window.plateBroom = {
     calendar: calendar,
@@ -1262,7 +1267,6 @@
 
   function showGroceries() {
     cancelForTab();
-    if (state.panel === "settings") showScreen("home");
     rememberWeek();
     state.panel = "groceries";
     document.getElementById("plan").hidden = true;
@@ -1271,6 +1275,25 @@
     paintTabs();
     renderGroceries();
     focusHeadingSoon("groceries-title");
+  }
+
+  function rememberedSettingsScreen() {
+    if (state.screen === "meal") {
+      var mealOk = false;
+      for (var i = 0; i < library.meals.length; i++) {
+        if (library.meals[i].id === state.detailId) mealOk = true;
+      }
+      if (!mealOk) return "meals";
+    }
+    if (state.screen === "chore") {
+      var choreOk = false;
+      for (var j = 0; j < library.chores.length; j++) {
+        if (library.chores[j].id === state.detailId) choreOk = true;
+      }
+      if (!choreOk) return "chores";
+    }
+    if (!state.screen || state.screen === "home") return "general";
+    return state.screen;
   }
 
   function showSettings() {
@@ -1282,6 +1305,7 @@
     document.getElementById("groceries").hidden = true;
     document.getElementById("settings").hidden = false;
     paintTabs();
+    showScreen(rememberedSettingsScreen());
     renderHistory();
     focusHeadingSoon("settings-title");
   }
@@ -1291,7 +1315,6 @@
       state.shownWeek = sundayOf(firstFullyVisible());
     }
     cancelForTab();
-    if (state.panel === "settings") showScreen("home");
     state.panel = "plan";
     state.view = view;
     document.getElementById("plan").hidden = false;
@@ -1506,6 +1529,7 @@
     showGhost();
     placeGhost(x, y);
     lockScroll();
+    armTouchBlock();
   }
 
   function moveDrag(x, y) {
@@ -1533,6 +1557,7 @@
     paintHold();
     showCaption(null);
     if (state.dragging) unlockScroll();
+    clearTouchBlock();
     state.dragging = false;
     state.item = null;
     state.pressDate = null;
@@ -1927,6 +1952,7 @@
   function refreshUndo() {
     var canUndo = state.histCursor < state.history.length;
     var canRedo = state.histCursor > 0;
+    undoBtn.hidden = !state.showUndo;
     undoBtn.disabled = !canUndo;
     undoBtn.setAttribute("aria-disabled", canUndo ? "false" : "true");
     ["settings-undo", "settings-redo"].forEach(function (id, index) {
@@ -2176,6 +2202,7 @@
       state.originY = e.clientY;
       state.originTray = state.trayPx;
       try { handle.setPointerCapture(e.pointerId); } catch (err) { /* mouse still moves on window */ }
+      armTouchBlock();
       e.preventDefault();
       return;
     }
@@ -2251,6 +2278,7 @@
     if (state.resizing) {
       state.resizing = false;
       state.pointerId = null;
+      clearTouchBlock();
       return;
     }
     if (state.dragging) {
@@ -2319,9 +2347,19 @@
     e.stopPropagation();
   }
 
-  document.addEventListener("touchmove", function (e) {
+  function blockTouchMove(e) {
     if (state.dragging || state.resizing) e.preventDefault();
-  }, { passive: false });
+  }
+  function armTouchBlock() {
+    if (touchBlocked) return;
+    touchBlocked = true;
+    document.addEventListener("touchmove", blockTouchMove, { passive: false });
+  }
+  function clearTouchBlock() {
+    if (!touchBlocked) return;
+    touchBlocked = false;
+    document.removeEventListener("touchmove", blockTouchMove);
+  }
   document.addEventListener("gesturestart", function (e) { e.preventDefault(); }, { passive: false });
   document.addEventListener("gesturechange", function (e) { e.preventDefault(); }, { passive: false });
   document.addEventListener("contextmenu", function (e) { e.preventDefault(); });
@@ -2384,8 +2422,7 @@
   onPress("settings-back", function () {
     if (state.screen === "meal") showScreen("meals");
     else if (state.screen === "chore") showScreen("chores");
-    else if (state.screen === "units") showScreen("general");
-    else showScreen("home");
+    else showScreen("general");
   });
   onPress("settings-go-meals", function () { showScreen("meals"); });
   onPress("settings-go-chores", function () { showScreen("chores"); });
@@ -2503,7 +2540,12 @@
   function fitMonthGrid() {
     if (monthView.hidden) return;
     var rows = Math.max(1, Math.round(monthGrid.children.length / 7));
-    monthGrid.style.gridTemplateRows = "repeat(" + rows + ", minmax(28px, 1fr))";
+    var minPx = 96;
+    monthGrid.style.gridTemplateRows = "repeat(" + rows + ", minmax(" + minPx + "px, auto))";
+    if (monthGrid.clientHeight > 40 && monthGrid.scrollHeight <= monthGrid.clientHeight + 8) {
+      minPx = Math.ceil((monthGrid.clientHeight + 48) / rows);
+      monthGrid.style.gridTemplateRows = "repeat(" + rows + ", minmax(" + minPx + "px, auto))";
+    }
     var modes = ["full", "short", "count", "date"];
     for (var i = 0; i < modes.length; i++) {
       monthGrid.dataset.fit = modes[i];
@@ -2775,10 +2817,20 @@
     var panel = document.getElementById("settings-panel");
     var back = document.getElementById("settings-back");
     var title = document.getElementById("settings-title");
-    home.hidden = name !== "home";
+    home.hidden = true;
     general.hidden = name !== "general";
     panel.hidden = name === "home" || name === "general";
-    back.hidden = name === "home";
+    back.hidden = name === "home" || name === "general";
+    var tab = "general";
+    if (name === "meals" || name === "meal") tab = "meals";
+    else if (name === "chores" || name === "chore") tab = "chores";
+    ["general", "meals", "chores"].forEach(function (key) {
+      var btn = document.getElementById("settings-go-" + key);
+      var on = key === tab;
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+      if (on) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+    });
     var titles = {
       home: "Settings",
       meals: "Meals",
@@ -3246,6 +3298,12 @@
     });
   }
 
+  function paintGrand(cents, count) {
+    var amt = document.getElementById("groc-total-amt");
+    if (!amt) return;
+    amt.textContent = count ? "≈ " + money(cents / 100) : "—";
+  }
+
   function renderGroceries() {
     var root = document.getElementById("groceries");
     if (!root || root.hidden) return;
@@ -3261,6 +3319,7 @@
       none.className = "none";
       none.textContent = "No meals in this week.";
       body.appendChild(none);
+      paintGrand(0, 0);
       return;
     }
     var missing = 0;
@@ -3269,10 +3328,25 @@
     model.groups.forEach(function (group) {
       var head = document.createElement("button");
       head.type = "button";
-      head.className = "ghead";
-      head.textContent = group.store;
+      head.className = "ghead gbar";
+      head.dataset.store = group.store;
       var open = state.storeOpen[group.store] !== false;
       head.setAttribute("aria-expanded", open ? "true" : "false");
+      var chev = document.createElement("span");
+      chev.className = "chev";
+      chev.innerHTML = ICON.chevron;
+      var name = document.createElement("span");
+      name.className = "nm";
+      name.textContent = group.store;
+      var cnt = document.createElement("span");
+      cnt.className = "cnt";
+      var itemCount = group.items.length;
+      cnt.textContent = itemCount === 1 ? "1 item" : itemCount + " items";
+      var gap = document.createElement("span");
+      gap.className = "sp";
+      var tot = document.createElement("span");
+      tot.className = "tot";
+      head.append(chev, name, cnt, gap, tot);
       head.addEventListener("click", function () {
         state.storeOpen[group.store] = !open;
         renderGroceries();
@@ -3392,18 +3466,12 @@
         }
         body.appendChild(editor);
       });
-      if (open) {
-        var sub = document.createElement("p");
-        sub.className = "gsub";
-        sub.textContent = subCount ? "Estimated subtotal " + money(subCents / 100) : "Estimated subtotal";
-        body.appendChild(sub);
-      }
+      tot.textContent = subCount ? "≈ " + money(subCents / 100) : "—";
+      var priceTalk = subCount ? "about " + money(subCents / 100) : "no estimate";
+      var countTalk = itemCount === 1 ? "1 item" : itemCount + " items";
+      head.setAttribute("aria-label", group.store + ", " + countTalk + ", " + priceTalk);
     });
-    var total = document.createElement("p");
-    total.id = "groc-total";
-    total.className = "gtotal";
-    total.textContent = grandCount ? "Estimated total " + money(grandCents / 100) : "Estimated total";
-    body.appendChild(total);
+    paintGrand(grandCents, grandCount);
     if (missing) {
       var note = document.createElement("p");
       note.id = "groc-missing";
@@ -3436,6 +3504,29 @@
     });
   }
 
+  function applyTheme(key) {
+    if (!THEME_KEYS[key]) key = "oat";
+    state.theme = key;
+    document.documentElement.dataset.theme = key;
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", getComputedStyle(document.documentElement).getPropertyValue("--canvas").replace(/\s/g, ""));
+    var tiles = document.querySelectorAll("#theme-picker [data-theme-key]");
+    for (var i = 0; i < tiles.length; i++) {
+      var on = tiles[i].getAttribute("data-theme-key") === key;
+      tiles[i].setAttribute("aria-checked", on ? "true" : "false");
+    }
+  }
+
+  document.getElementById("toggle-showUndo").addEventListener("change", function (e) {
+    state.showUndo = !!e.target.checked;
+    refreshUndo();
+  });
+  document.getElementById("theme-picker").addEventListener("click", function (e) {
+    var tile = e.target.closest && e.target.closest("[data-theme-key]");
+    if (!tile) return;
+    applyTheme(tile.getAttribute("data-theme-key"));
+  });
+
   loadPurchase();
   buildLibrary();
   loadSeed();
@@ -3450,6 +3541,7 @@
   renderWeek();
   renderTray();
   renderHistory();
+  applyTheme("oat");
   refreshUndo();
   setTrayPx(state.trayPx);
   setView("week", true);
