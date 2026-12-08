@@ -1403,6 +1403,51 @@ html.dragging .week-list { overflow: hidden; }
   gap: 6px;
   padding: 0 0 8px;
 }
+/* Meals and Chores lists: one card per item with a small gap between, and
+   Edit / Delete behind each card for a swipe to the left. */
+.lib-item {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  margin-bottom: 6px;
+}
+.lib-item .lib-row {
+  position: relative;
+  z-index: 1;
+  background: var(--oat);
+  border-radius: 12px;
+  padding: 0 4px 0 0;
+  touch-action: pan-y;
+  transition: transform .22s ease;
+}
+.lib-item.live .lib-row { transition: none; }
+.lib-item .lib-row button { background: transparent; }
+.lib-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 0;
+  display: flex;
+  justify-content: flex-end;
+  overflow: hidden;
+  border-radius: 0 12px 12px 0;
+  transition: width .22s ease;
+}
+.lib-item.live .lib-actions { transition: none; }
+.lib-actions button {
+  flex: 0 0 76px;
+  min-height: 44px;
+  font-weight: 600;
+  color: var(--surface);
+  border-radius: 0;
+  transition: flex-basis .18s ease;
+}
+.lib-edit { background: var(--ink2); }
+.lib-del { background: var(--cran); }
+.lib-item.full .lib-edit { flex-basis: 0; padding: 0; overflow: hidden; }
+.lib-item.full .lib-del { flex: 1 0 76px; }
+
 .name-btn {
   flex: 1;
   min-width: 0;
@@ -1461,6 +1506,8 @@ html.dragging .week-list { overflow: hidden; }
   margin: 0 -12px;
   padding: 8px 12px 0;
 }
+#library-note { margin: 0; padding: 6px 4px; border-bottom: 1px solid var(--hair); }
+#library-note.done { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ink2); }
 .stools { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--hair); background: var(--surface); }
 .lib-q {
   flex: 1;

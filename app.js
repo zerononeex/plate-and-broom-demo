@@ -103,6 +103,7 @@
     searchOpen: false,
     monthTitle: null,
     armedDelete: null,
+    openSwipe: null,
     screen: "general",
     showUndo: false,
     theme: "oat",
@@ -1923,6 +1924,7 @@
 
   function blockLibraryDelete(message) {
     var note = document.getElementById("library-note");
+    note.classList.remove("done");
     note.hidden = false;
     note.textContent = message;
     announce(message);
@@ -2977,6 +2979,7 @@
     if (name !== "meal" && name !== "chore") {
       var note = document.getElementById("library-note");
       note.hidden = true;
+      note.classList.remove("done");
       note.textContent = "";
     }
   }
@@ -3016,22 +3019,13 @@
     var root = document.getElementById("settings-panel-body");
     if (!root) return;
     state.armedDelete = null;
+    state.openSwipe = null;
     root.replaceChildren();
     if (state.screen === "meals") {
       var mealHits = libraryMatches(library.meals);
       if (!mealHits.length) root.appendChild(libraryNone("meals"));
       mealHits.forEach(function (meal) {
-        var row = document.createElement("div");
-        row.className = "lib-row";
-        row.appendChild(starButton(meal));
-        var open = document.createElement("button");
-        open.type = "button";
-        open.className = "name-btn";
-        open.id = "meal-open-" + meal.id;
-        open.textContent = meal.name;
-        open.addEventListener("click", function () { showScreen("meal", meal.id); });
-        row.appendChild(open);
-        root.appendChild(row);
+        root.appendChild(libItem(meal, "meal"));
       });
       return;
     }
@@ -3220,22 +3214,13 @@
     var root = document.getElementById("settings-panel-body");
     if (!root) return;
     state.armedDelete = null;
+    state.openSwipe = null;
     root.replaceChildren();
     if (state.screen === "chores") {
       var choreHits = libraryMatches(library.chores);
       if (!choreHits.length) root.appendChild(libraryNone("chores"));
       choreHits.forEach(function (chore) {
-        var row = document.createElement("div");
-        row.className = "lib-row";
-        row.appendChild(starButton(chore));
-        var open = document.createElement("button");
-        open.type = "button";
-        open.className = "name-btn";
-        open.id = "chore-open-" + chore.id;
-        open.textContent = chore.name;
-        open.addEventListener("click", function () { showScreen("chore", chore.id); });
-        row.appendChild(open);
-        root.appendChild(row);
+        root.appendChild(libItem(chore, "chore"));
       });
       return;
     }
@@ -3312,6 +3297,152 @@
       showScreen("chores");
     });
     root.appendChild(del);
+  }
+
+  // One card in the Meals or Chores list. Swipe left to show Edit and Delete,
+  // swipe all the way across to delete, like Mail. Swipe right or tap to close.
+  var SWIPE_REVEAL = 152;
+  function libItem(item, kind) {
+    var wrap = document.createElement("div");
+    wrap.className = "lib-item";
+    wrap.dataset.id = item.id;
+    var actions = document.createElement("div");
+    actions.className = "lib-actions";
+    actions.setAttribute("aria-hidden", "true");
+    actions.inert = true;
+    var edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "lib-edit";
+    edit.id = kind + "-edit-" + item.id;
+    edit.textContent = "Edit";
+    edit.addEventListener("click", function () { showScreen(kind, item.id); });
+    var del = document.createElement("button");
+    del.type = "button";
+    del.className = "lib-del";
+    del.id = kind + "-swipe-delete-" + item.id;
+    del.textContent = "Delete";
+    del.addEventListener("click", function () { swipeDelete(item, kind, wrap); });
+    actions.append(edit, del);
+    var row = document.createElement("div");
+    row.className = "lib-row";
+    row.appendChild(starButton(item));
+    var open = document.createElement("button");
+    open.type = "button";
+    open.className = "name-btn";
+    open.id = kind + "-open-" + item.id;
+    open.textContent = item.name;
+    open.addEventListener("click", function () {
+      if (wrap.classList.contains("open")) { setSwipe(wrap, 0); return; }
+      showScreen(kind, item.id);
+    });
+    row.appendChild(open);
+    wrap.append(actions, row);
+    swipeable(wrap, row, function () { swipeDelete(item, kind, wrap); });
+    return wrap;
+  }
+
+  function setSwipe(wrap, offset, live) {
+    var row = wrap.querySelector(".lib-row");
+    var actions = wrap.querySelector(".lib-actions");
+    var full = offset <= -Math.max(SWIPE_REVEAL + 40, wrap.clientWidth * 0.6);
+    wrap.classList.toggle("live", !!live);
+    wrap.classList.toggle("full", full);
+    row.style.transform = offset ? "translateX(" + offset + "px)" : "";
+    actions.style.width = offset ? (12 - offset) + "px" : "";
+    var open = !live && offset < 0;
+    wrap.classList.toggle("open", open);
+    actions.inert = !open;
+    if (open) actions.removeAttribute("aria-hidden");
+    else actions.setAttribute("aria-hidden", "true");
+    if (open) {
+      if (state.openSwipe && state.openSwipe !== wrap && state.openSwipe.isConnected) setSwipe(state.openSwipe, 0);
+      state.openSwipe = wrap;
+    } else if (state.openSwipe === wrap && !live) {
+      state.openSwipe = null;
+    }
+  }
+
+  function swipeable(wrap, row, onFull) {
+    var start = null;
+    row.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0) return;
+      if (state.openSwipe && state.openSwipe !== wrap && state.openSwipe.isConnected) setSwipe(state.openSwipe, 0);
+      start = { x: e.clientX, y: e.clientY, id: e.pointerId, base: wrap.classList.contains("open") ? -SWIPE_REVEAL : 0, moving: false, offset: 0 };
+    });
+    row.addEventListener("pointermove", function (e) {
+      if (!start || e.pointerId !== start.id) return;
+      var dx = e.clientX - start.x;
+      var dy = e.clientY - start.y;
+      if (!start.moving) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { start = null; return; }
+        if (Math.abs(dx) < 10) return;
+        start.moving = true;
+        try { row.setPointerCapture(e.pointerId); } catch (err) { /* pointer already gone */ }
+      }
+      e.preventDefault();
+      start.offset = Math.max(-wrap.clientWidth, Math.min(0, start.base + dx));
+      setSwipe(wrap, start.offset, true);
+    });
+    function finish(e) {
+      if (!start || e.pointerId !== start.id) return;
+      var was = start;
+      start = null;
+      if (!was.moving) return;
+      wrap.dataset.swiped = "1";
+      setTimeout(function () { delete wrap.dataset.swiped; }, 0);
+      if (e.type === "pointerup" && wrap.classList.contains("full")) {
+        // Let the card finish sliding out, and let this touch end, before the list redraws.
+        try { row.releasePointerCapture(e.pointerId); } catch (err) { /* already released */ }
+        wrap.classList.remove("live");
+        row.style.transform = "translateX(" + -wrap.clientWidth + "px)";
+        setTimeout(onFull, 180);
+        return;
+      }
+      setSwipe(wrap, was.offset < -SWIPE_REVEAL / 2 ? -SWIPE_REVEAL : 0);
+    }
+    row.addEventListener("pointerup", finish);
+    row.addEventListener("pointercancel", finish);
+    // A swipe must not also count as a tap on the name.
+    row.addEventListener("click", function (e) {
+      if (wrap.dataset.swiped) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
+  }
+
+  // Delete straight from the list. Something still on the plan is refused, as
+  // on the detail page. A swipe delete can be undone from the note above the list.
+  function swipeDelete(item, kind, wrap) {
+    var listName = kind === "meal" ? "meals" : "chores";
+    var notes = kind === "meal" ? mealPlacementNotes(item) : chorePlacementNotes(item);
+    if (notes.length) {
+      setSwipe(wrap, 0);
+      blockLibraryDelete(item.name + " is on " + notes.join(", ") + " — remove it there first");
+      return;
+    }
+    var index = library[listName].indexOf(item);
+    if (index < 0) return;
+    library[listName].splice(index, 1);
+    state.openSwipe = null;
+    renderTray();
+    if (kind === "meal") { renderGroceries(); renderMealLibrary(); } else renderChoreLibrary();
+    var note = document.getElementById("library-note");
+    var undo = document.createElement("button");
+    undo.type = "button";
+    undo.id = "lib-undo";
+    undo.className = "tiny";
+    undo.textContent = "Undo";
+    undo.addEventListener("click", function () {
+      library[listName].splice(Math.min(index, library[listName].length), 0, item);
+      note.hidden = true;
+      note.classList.remove("done");
+      note.replaceChildren();
+      renderTray();
+      if (kind === "meal") { renderGroceries(); renderMealLibrary(); } else renderChoreLibrary();
+      announce(item.name + " restored");
+    });
+    note.replaceChildren(document.createTextNode("Deleted " + item.name + ". "), undo);
+    note.classList.add("done");
+    note.hidden = false;
+    announce("Deleted " + item.name);
   }
 
   // The search bar above the Meals and Chores lists filters them as you type.
